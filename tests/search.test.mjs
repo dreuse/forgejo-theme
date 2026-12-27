@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { browser, open, URL } from "./browser.mjs";
+import { api, browser, open, URL } from "./browser.mjs";
 
 after(() => browser.close());
 
@@ -85,18 +85,28 @@ test("leaving the search box does not load the page again", async () => {
   assert.equal(await page.evaluate(() => window.same), true);
 });
 
-test("the pages of a long result come and go with it", async () => {
-  const page = await open("/explore/repos", { user: "marina" });
-  await page.route(/[?&]q=pay/, async (route) => {
-    const response = await route.fetch();
-    const body = (await response.text()).replace(/(<div class="ui container">\s*<div class="ui small secondary filter menu">[\s\S]*?)(<\/div>\s*<\/div>\s*<footer|<\/div>\s*<\/div>\s*<\/div>\s*<footer)/, '$1<div class="center page buttons">2</div>$2');
-    assert.match(body, /center page buttons/);
-    await route.fulfill({ response, body });
+test("lists of several pages are searched too", async (context) => {
+  const many = Array.from({ length: 45 }, (_, index) => `many-${index}`);
+  await api("POST", "/orgs", { username: "crowd" });
+  context.after(async () => {
+    await Promise.all(many.map((name) => api("DELETE", `/repos/crowd/${name}`)));
+    await api("DELETE", "/orgs/crowd");
   });
-  await type(page, "pay");
-  assert.equal(await page.locator(".page.buttons").count(), 1);
-  await type(page, "infra");
-  assert.equal(await page.locator(".page.buttons").count(), 0);
+  for (const name of many) await api("POST", "/orgs/crowd/repos", { name, private: true });
+  for (const name of many) await api("POST", "/repos/crowd/many-0/issues", { title: `Crowded ${name}` });
+  const pages = (page) => page.locator(".page.buttons a[href]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("href")));
+  for (const [path, texts] of Object.entries({
+    "/explore/repos": ["many", "infra", "many-1", "zzzz"], "/crowd": ["many-1", "zzzz", "many"], "/explore/repos?q=infra": ["many"],
+    "/crowd/many-0/issues": ["zzzz", "crowded"], "/issues?type=your_repositories": ["zzzz", "crowded"],
+  })) {
+    const page = await open(path, { user: "marina" });
+    for (const text of texts) {
+      await type(page, text);
+      const found = [await rows(page), await links(page), await pages(page)];
+      const fresh = await open(page.url().slice(URL.length), { user: "marina" });
+      assert.deepEqual(found, [await rows(fresh), await links(fresh), await pages(fresh)], `${path} ${text}`);
+    }
+  }
 });
 
 test("issues found while typing can be selected", async () => {

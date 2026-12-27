@@ -340,7 +340,7 @@
 			const show = (page) => {
 				const list = listOf(document);
 				const fresh = document.adoptNode(listOf(page));
-				const links = (root) => [...root.querySelectorAll('[role="main"] a[href*="q="]')].filter((link) => !link.closest(`${LISTS}, ${COUNTS}`));
+				const links = (root) => [...root.querySelectorAll('[role="main"] a[href*="q="]')].filter((link) => !link.closest(`${LISTS}, ${COUNTS}, .page.buttons`));
 				const freshLinks = links(page);
 				for (const [index, link] of links(document).entries()) link.href = freshLinks[index].getAttribute('href');
 				const counts = (root) => [...root.querySelectorAll(`[role="main"] :is(${COUNTS})`)];

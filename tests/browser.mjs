@@ -3,6 +3,12 @@ import { chromium } from "playwright-core";
 export const URL = process.env.URL ?? "http://127.0.0.1:3300";
 const PASSWORD = "preview-only-1";
 
+export async function api(method, path, body) {
+  const headers = { authorization: `Basic ${btoa(`marina:${PASSWORD}`)}`, "content-type": "application/json" };
+  const response = await fetch(`${URL}/api/v1${path}`, { method, headers, body: body && JSON.stringify(body) });
+  if (!response.ok) throw new Error(`${method} ${path}: ${response.status}`);
+}
+
 export const browser = await chromium.launch();
 const sessions = {};
 
