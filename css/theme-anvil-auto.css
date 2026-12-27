@@ -1,0 +1,5 @@
+@import "theme-forgejo-auto.css";
+@import "anvil-light.css";
+@import "anvil-dark.css" (prefers-color-scheme: dark);
+@import "anvil-files.css";
+@import "anvil.css";

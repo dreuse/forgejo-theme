@@ -1,0 +1,47 @@
+<div class="anvil-org" data-organization="{{.Org.Name}}" data-link="{{.Org.HomeLink}}">
+	{{if .NumMembers}}
+	<section>
+		<h2><a class="muted" href="{{.OrgLink}}/members">{{ctx.Locale.Tr "org.members"}}</a></h2>
+		<div>
+			{{range .Members}}
+			{{if or $.IsOrganizationMember (call $.IsPublicMember .ID)}}<a href="{{.HomeLink}}" title="{{.Name}}{{if .FullName}} ({{.FullName}}){{end}}">{{ctx.AvatarUtils.Avatar . 36}}</a>{{end}}
+			{{end}}
+		</div>
+	</section>
+	{{end}}
+	<section class="anvil-languages" hidden><h2>Top languages</h2><div></div></section>
+	<section class="anvil-topics" hidden><h2>Topics</h2><div></div></section>
+</div>
+<script>
+	(() => {
+		const side = document.querySelector('.anvil-org');
+		const {organization, link} = side.dataset;
+		const asked = new URLSearchParams(location.search);
+		const most = (all) => {
+			const counts = Map.groupBy(all, (name) => name);
+			return [...counts].sort(([a, first], [b, second]) => second.length - first.length || a.localeCompare(b)).slice(0, 8).map(([name]) => name);
+		};
+		const fill = (name, all, active, search, lead = () => []) => {
+			const section = side.querySelector(name);
+			section.hidden = !all.length;
+			section.querySelector('div').replaceChildren(...most(all).map((value) => {
+				const item = Object.assign(document.createElement('a'), {href: value === active ? link : `${link}?${search(encodeURIComponent(value))}`});
+				if (value === active) item.setAttribute('aria-current', 'true');
+				item.append(...lead(value), value);
+				return item;
+			}));
+		};
+		const draw = () => {
+			const facts = Object.entries(window.anvilFacts()).filter(([path]) => path.startsWith(`${organization}/`)).map(([, fact]) => fact);
+			const dot = (language) => {
+				const mark = Object.assign(document.createElement('i'), {className: 'color-icon'});
+				mark.style.backgroundColor = facts.find((fact) => fact.language === language).color;
+				return [mark];
+			};
+			fill('.anvil-languages', facts.map(({language}) => language).filter(Boolean), asked.get('language'), (value) => `language=${value}`, dot);
+			fill('.anvil-topics', facts.flatMap(({topics}) => topics), asked.get('topic') && asked.get('q'), (value) => `q=${value}&topic=1`);
+		};
+		draw();
+		window.addEventListener('anvil-facts', draw);
+	})();
+</script>

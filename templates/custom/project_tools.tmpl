@@ -1,0 +1,325 @@
+{{$page := .Page}}
+<div class="anvil-tools-of" data-link="{{$page.Link}}" data-project="{{$page.Project.ID}}" data-leave="The text you started to write will be lost. Close anyway?">
+	<dialog class="anvil-side" aria-label="Item">
+		<header class="header">
+			<a class="muted" href="">{{svg "octicon-link-external"}}Open the page</a>
+			<button type="button" aria-label="Close">{{svg "octicon-x"}}</button>
+		</header>
+	</dialog>
+	{{if and .CanMove (not .View)}}
+	<div class="anvil-item-menu" id="anvil-item" popover>
+		<button type="button" value="link">{{svg "octicon-link"}}Copy link</button>
+		<button type="button" value="top">{{svg "octicon-move-to-top"}}Move to top</button>
+		<button type="button" value="bottom">{{svg "octicon-move-to-bottom"}}Move to bottom</button>
+		<hr>
+		<span>Move to</span>
+		{{range $page.Columns}}<button type="button" value="column" data-column="{{.ID}}"><i{{if .Color}} style="background: {{.Color}}"{{end}}></i>{{.Title}}</button>{{end}}
+		<hr>
+		<button type="button" value="remove">{{svg "octicon-trash"}}Remove from project</button>
+	</div>
+	<form class="anvil-new" {{if $page.Repository}}data-repository="{{$page.RepoLink}}"{{else}}data-owner="{{$page.ContextUser.ID}}"{{end}} hidden>
+		{{if not $page.Repository}}<select name="repository" autocomplete="off" aria-label="{{ctx.Locale.Tr "repository"}}" required></select>{{end}}
+		<input name="title" maxlength="255" autocomplete="off" required placeholder="New or existing title" aria-label="Title of a new or existing item">
+		<div class="anvil-found">
+			<div></div>
+			<button type="submit">{{svg "octicon-plus"}}Create new issue</button>
+		</div>
+	</form>
+	<p class="anvil-undo" role="status" hidden>Item removed from the project. <button type="button">Undo</button></p>
+	{{end}}
+</div>
+<script>
+	(() => {
+		const tools = document.querySelector('.anvil-tools-of');
+		const {link, project, leave} = tools.dataset;
+		const board = document.querySelector('#project-board');
+		const bar = document.querySelector('.anvil-filters');
+		const refused = document.querySelector('.anvil-refused');
+		const view = board ?? document.querySelector('.anvil-table, .anvil-roadmap');
+		view?.style.setProperty('--anvil-top', `${Math.round(view.getBoundingClientRect().top + scrollY) + 26}px`);
+		const items = (from = document) => [...from.querySelectorAll('.anvil-issue')];
+		const holder = (item) => item.closest('.issue-card, tr, li');
+		const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+		const listed = (item, name) => item.dataset[name].split('\n').filter(Boolean);
+		const setAddress = (changes) => {
+			const address = new URL(location);
+			for (const [name, value] of Object.entries(changes)) value ? address.searchParams.set(name, value) : address.searchParams.delete(name);
+			history.replaceState(history.state, '', address);
+		};
+		const send = async (path, body) => {
+			const json = !(body instanceof URLSearchParams);
+			const answer = await fetch(path, {method: 'POST', body: json ? JSON.stringify(body) : body, ...(json && {headers: {'content-type': 'application/json'}})}).catch(() => null);
+			refused.hidden = Boolean(answer?.ok);
+			return answer?.ok ? answer : null;
+		};
+
+		const filter = () => {
+			if (!bar) return;
+			const wanted = Object.fromEntries(new FormData(bar));
+			const {q, ...exact} = wanted;
+			let left = 0;
+			for (const item of items()) {
+				const fits = plain(item.textContent).includes(plain(q.trim())) && Object.entries(exact).every(([name, value]) => {
+					if (!value) return true;
+					const all = listed(item, name);
+					return value === '-' ? !all.length : all.includes(value);
+				});
+				holder(item).hidden = !fits;
+				left += fits;
+			}
+			const active = Object.values(wanted).some(Boolean);
+			bar.querySelector('[type=reset]').hidden = !active;
+			document.querySelector('.anvil-unmatched').hidden = left > 0 || !active;
+			for (const count of board?.querySelectorAll('.project-column-issue-count') ?? []) {
+				const cards = [...count.closest('.project-column').querySelectorAll('.issue-card')];
+				count.textContent = cards.length;
+				active ? count.dataset.left = cards.filter((card) => !card.hidden).length : delete count.dataset.left;
+			}
+			setAddress(wanted);
+			for (const tab of document.querySelectorAll('.anvil-views nav a')) {
+				const address = new URL(tab.href);
+				for (const [name, value] of Object.entries(wanted)) value ? address.searchParams.set(name, value) : address.searchParams.delete(name);
+				tab.href = address;
+			}
+		};
+		const offer = () => {
+			const asked = new URLSearchParams(location.search);
+			for (const select of bar?.querySelectorAll('select:not([name=state])') ?? []) {
+				const chosen = select.value || asked.get(select.name);
+				const names = [...new Set(items().flatMap((item) => listed(item, select.name)))].sort((a, b) => a.localeCompare(b));
+				select.replaceChildren(...[...select.options].slice(0, 2), ...names.map((name) => new Option(name, name)));
+				select.hidden = !names.length;
+				select.value = names.includes(chosen) || (chosen === '-' && names.length) ? chosen : '';
+			}
+		};
+		if (bar) {
+			const asked = new URLSearchParams(location.search);
+			bar.elements.q.value = asked.get('q') ?? '';
+			bar.elements.state.value = ['open', 'closed'].includes(asked.get('state')) ? asked.get('state') : '';
+			bar.addEventListener('input', filter);
+			bar.addEventListener('submit', (event) => event.preventDefault());
+			bar.addEventListener('reset', (event) => {
+				event.preventDefault();
+				for (const field of bar.querySelectorAll('input, select')) field.value = '';
+				filter();
+				bar.elements.q.focus();
+			});
+			offer();
+			filter();
+		}
+
+		const shape = (from) => items(from).map((item) => {
+			const row = holder(item);
+			return row.textContent.replace(/\s+/g, '') + JSON.stringify({...item.dataset}) + (row.dataset.column ?? row.dataset.to ?? '');
+		}).sort().join('\n');
+		const refresh = async () => {
+			const answer = await fetch(location.href).catch(() => null);
+			if (!answer?.ok) return;
+			const fresh = new DOMParser().parseFromString(await answer.text(), 'text/html');
+			if (!board) {
+				if (shape(fresh) !== shape(document)) location.reload();
+				return;
+			}
+			for (const cards of board.querySelectorAll('.cards')) cards.replaceChildren(...(fresh.getElementById(cards.id)?.children ?? []));
+			offer();
+			filter();
+		};
+
+		const side = tools.querySelector('.anvil-side');
+		const isItem = (path) => /^\/.+\/(issues|pulls)\/\d+$/.test(path);
+		const unfinished = (page) => [...page.querySelectorAll('textarea')].some((text) => text.checkVisibility() && text.value !== text.defaultValue);
+		const close = () => {
+			const page = side.querySelector('iframe')?.contentDocument;
+			if (!page || !unfinished(page) || confirm(leave)) side.close();
+		};
+		const show = (path) => {
+			const frame = document.createElement('iframe');
+			frame.src = path;
+			frame.title = 'Item';
+			frame.addEventListener('load', () => {
+				const page = frame.contentDocument;
+				if (!page || !isItem(frame.contentWindow.location.pathname)) return side.close();
+				page.addEventListener('keydown', (event) => {
+					if (event.key !== 'Escape' || event.defaultPrevented || event.target.matches('input, textarea, select') || page.querySelector('dialog[open], details[open], .ui.modal.visible, .ui.dropdown.visible')) return;
+					close();
+				});
+			});
+			side.querySelector('iframe')?.remove();
+			side.append(frame);
+			side.querySelector('header a').href = path;
+			side.showModal();
+			setAddress({item: path});
+		};
+		side.querySelector('header button').addEventListener('click', close);
+		side.addEventListener('click', (event) => event.target === side && close());
+		side.addEventListener('cancel', (event) => {
+			event.preventDefault();
+			close();
+		});
+		side.addEventListener('close', async () => {
+			const path = side.querySelector('header a').getAttribute('href');
+			side.querySelector('iframe').remove();
+			setAddress({item: ''});
+			await refresh();
+			items().map((item) => item.querySelector('a')).find((title) => title.getAttribute('href') === path)?.focus();
+		});
+		document.addEventListener('click', (event) => {
+			const title = event.target.closest('.anvil-issue > a');
+			if (!title || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+			event.preventDefault();
+			show(title.getAttribute('href'));
+		});
+		const asked = new URLSearchParams(location.search).get('item');
+		if (asked && isItem(asked) && items().some((item) => item.querySelector('a').getAttribute('href') === asked)) show(asked);
+
+		const menu = tools.querySelector('.anvil-item-menu');
+		if (!menu) return;
+		const cardsOf = (column) => document.getElementById(`board_${column}`);
+		const issueOf = (card) => Number(card.dataset.issue);
+		const save = (column, issues) => send(`${link}/${column}/move`, {issues: issues.map((issueID, sorting) => ({issueID, sorting}))});
+		const place = async (card, column, first) => {
+			const [from, next, to] = [card.parentElement, card.nextElementSibling, cardsOf(column)];
+			first ? to.prepend(card) : to.append(card);
+			if (await save(column, [...to.children].map(issueOf))) return true;
+			from.insertBefore(card, next);
+		};
+		const assign = (repository, issue, id) => send(`${repository}/issues/projects`, new URLSearchParams({issue_ids: issue, id}));
+		const cardFor = (test) => [...board.querySelectorAll('.issue-card')].find(test);
+
+		const undo = tools.querySelector('.anvil-undo');
+		const remove = async (card) => {
+			const [column, repository, issue] = [card.parentElement.dataset.board, card.querySelector('.anvil-issue').dataset.repository, issueOf(card)];
+			const before = [...card.parentElement.children].map(issueOf);
+			if (!await assign(repository, issue, 0)) return;
+			card.remove();
+			undo.hidden = false;
+			undo.querySelector('button').onclick = async () => {
+				if (!await assign(repository, issue, project)) return;
+				undo.hidden = true;
+				const now = [...cardsOf(column).children].map(issueOf).filter((id) => !before.includes(id));
+				await save(column, [...before.filter((id) => id === issue || cardFor((other) => issueOf(other) === id)?.parentElement === cardsOf(column)), ...now]);
+				await refresh();
+			};
+		};
+
+		let current;
+		board.addEventListener('click', (event) => {
+			const button = event.target.closest('.anvil-actions-of');
+			if (button) current = button.closest('.issue-card');
+		});
+		menu.addEventListener('toggle', (event) => {
+			if (event.newState !== 'open') return;
+			const {right, top, bottom} = current.querySelector('.anvil-actions-of').getBoundingClientRect();
+			menu.style.left = `${Math.max(8, Math.min(right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8))}px`;
+			menu.style.top = `${Math.max(8, bottom + 4 + menu.offsetHeight > innerHeight ? top - 4 - menu.offsetHeight : bottom + 4)}px`;
+			for (const button of menu.querySelectorAll('[data-column]')) button.disabled = button.dataset.column === current.parentElement.dataset.board;
+		});
+		menu.addEventListener('click', async (event) => {
+			const button = event.target.closest('button');
+			if (!button) return;
+			const card = current;
+			menu.hidePopover();
+			if (button.value === 'link') return navigator.clipboard.writeText(card.querySelector('.anvil-issue a').href);
+			if (button.value === 'remove') return remove(card);
+			await place(card, button.dataset.column ?? card.parentElement.dataset.board, button.value === 'top');
+			card.querySelector('.anvil-actions-of').focus();
+		});
+
+		const form = tools.querySelector('.anvil-new');
+		const {title, repository: choice} = form.elements;
+		const found = form.querySelector('.anvil-found > div');
+		const repository = () => choice?.value ?? form.dataset.repository;
+		const putAway = () => {
+			form.hidden = true;
+			title.value = '';
+			found.replaceChildren();
+		};
+		const settle = async (test) => {
+			await refresh();
+			const card = cardFor(test);
+			if (card) await place(card, form.dataset.column);
+			card?.scrollIntoView({block: 'nearest'});
+			title.value = '';
+			found.replaceChildren();
+			title.focus();
+		};
+		const busy = async (work) => {
+			if (form.ariaBusy === 'true') return;
+			form.ariaBusy = 'true';
+			title.readOnly = true;
+			await work();
+			title.readOnly = false;
+			form.ariaBusy = null;
+		};
+		board.addEventListener('click', async (event) => {
+			const button = event.target.closest('.anvil-add');
+			if (!button) return;
+			form.dataset.column = button.dataset.column;
+			button.before(form);
+			form.hidden = false;
+			title.focus();
+			if (!choice || choice.options.length) return;
+			const answer = await fetch(`/repo/search?uid=${form.dataset.owner}&exclusive=1&archived=0&limit=50&sort=updated&order=desc`).catch(() => null);
+			const {data = []} = answer?.ok ? await answer.json() : {};
+			choice.replaceChildren(...data.map(({repository: {full_name: name, link: path}}) => new Option(name.split('/').pop(), path)));
+			choice.value = items()[0]?.dataset.repository ?? choice.value;
+			if (!choice.value) choice.selectedIndex = 0;
+		});
+		let typed;
+		form.addEventListener('input', () => {
+			clearTimeout(typed);
+			const words = title.value.trim();
+			if (words.length < 2) return found.replaceChildren();
+			typed = setTimeout(async () => {
+				const answer = await fetch(`${repository()}/issues/search?${new URLSearchParams({q: words, state: 'open', limit: 10})}`).catch(() => null);
+				if (!answer?.ok || title.value.trim() !== words) return;
+				const here = new Set([...board.querySelectorAll('.issue-card')].map(issueOf));
+				found.replaceChildren(...(await answer.json()).filter(({id}) => !here.has(id)).slice(0, 5).map(({id, number, title: name}) => {
+					const button = Object.assign(document.createElement('button'), {type: 'button', textContent: `#${number} ${name}`});
+					button.addEventListener('click', () => busy(async () => {
+						if (await assign(repository(), id, project)) await settle((card) => issueOf(card) === id);
+					}));
+					return button;
+				}));
+			}, 250);
+		});
+		form.addEventListener('submit', (event) => {
+			event.preventDefault();
+			clearTimeout(typed);
+			busy(async () => {
+				const answer = await send(`${repository()}/issues/new`, new URLSearchParams({title: title.value, project_id: project}));
+				if (!answer) return;
+				const {redirect} = await answer.json();
+				await settle((card) => card.querySelector('.anvil-issue a').getAttribute('href') === redirect);
+			});
+		});
+		form.addEventListener('keydown', (event) => {
+			if (event.key !== 'Escape') return;
+			putAway();
+			form.nextElementSibling.focus();
+		});
+		document.addEventListener('pointerdown', (event) => {
+			if (!form.hidden && !title.value && !form.contains(event.target)) putAway();
+		});
+
+		const recolor = new MutationObserver((changes) => {
+			for (const {target} of changes) {
+				if (!target.style.background) continue;
+				target.style.setProperty('--anvil-dot', target.style.backgroundColor);
+				target.style.removeProperty('background');
+				target.style.removeProperty('color');
+			}
+		});
+		const recount = new MutationObserver(filter);
+		for (const column of board.querySelectorAll('.project-column')) {
+			recount.observe(column.querySelector('.cards'), {childList: true});
+			recolor.observe(column, {attributeFilter: ['style']});
+			const color = column.querySelector('.edit-project-column-modal [name=color]');
+			column.querySelector('.edit-project-column-button')?.addEventListener('click', () => {
+				if (!color.value) column.style.removeProperty('--anvil-dot');
+			});
+			const saved = new MutationObserver(() => color.closest('dialog').close());
+			if (color) saved.observe(column.querySelector('.project-column-title-label'), {childList: true});
+		}
+	})();
+</script>

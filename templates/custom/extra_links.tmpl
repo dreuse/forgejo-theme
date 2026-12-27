@@ -1,0 +1,129 @@
+{{if StringUtils.HasPrefix (ThemeName .SignedUser) "anvil"}}
+<script>
+	document.getElementById('navbar-logo').dataset.name = {{AppName}}.replace(/^Forgejo: Beyond coding.*/, 'Forgejo');
+	if (window.top !== window) {
+		document.documentElement.classList.add('anvil-framed');
+		document.addEventListener('click', ({target}) => {
+			const link = target.closest('a[href]');
+			if (link && new URL(link.href).pathname !== location.pathname) link.target ||= '_top';
+		}, true);
+	}
+</script>
+{{$image := `${THEME_LOGIN_IMAGE}`}}
+{{if and $image (not .IsSigned)}}<div class="anvil-panel" style="background-image: url('{{$image}}')"></div>{{end}}
+{{end}}
+{{if and .IsSigned (not .HideNavbarLinks) (StringUtils.HasPrefix (ThemeName .SignedUser) "anvil")}}
+{{$organization := `${THEME_ORGANIZATION}`}}
+<button class="anvil-sidebar" type="button" value="narrow" title="Collapse sidebar" aria-label="Collapse sidebar">{{svg "octicon-sidebar-expand"}}</button>
+<button class="anvil-sidebar" type="button" value="wide" title="Expand sidebar" aria-label="Expand sidebar">{{svg "octicon-sidebar-collapse"}}</button>
+<script>
+	(() => {
+		const root = document.documentElement;
+		const buttons = [...document.querySelectorAll('.anvil-sidebar')];
+		root.dataset.sidebar = localStorage.getItem('anvil-sidebar') ?? '';
+		for (const button of buttons) button.addEventListener('click', () => {
+			localStorage.setItem('anvil-sidebar', button.value);
+			root.dataset.sidebar = button.value;
+			buttons.find((other) => other !== button).focus();
+		});
+	})();
+</script>
+<a class="item anvil-find" title="Search" href="{{AppSubUrl}}/explore/repos">{{svg "octicon-search"}}Search<kbd aria-hidden="true">/</kbd></a>
+<a class="item anvil-home{{if .PageIsDashboard}} active{{end}}" title="{{ctx.Locale.Tr "home"}}" {{if .PageIsDashboard}}aria-current="page" {{end}}href="{{AppSubUrl}}/">{{svg "octicon-home"}}{{ctx.Locale.Tr "home"}}</a>
+<a class="item anvil-all{{if .PageIsExplore}} active{{end}}" title="{{ctx.Locale.Tr "user.repositories"}}" {{if .PageIsExplore}}aria-current="page" {{end}}href="{{AppSubUrl}}/explore/repos">{{svg "octicon-repo"}}{{ctx.Locale.Tr "user.repositories"}}</a>
+{{if not .UnitIssuesGlobalDisabled}}<a class="item anvil-issues{{if .PageIsIssues}} active{{end}}" title="{{ctx.Locale.Tr "issues"}}" {{if .PageIsIssues}}aria-current="page" {{end}}href="{{AppSubUrl}}/issues?type=your_repositories">{{svg "octicon-issue-opened"}}{{ctx.Locale.Tr "issues"}}</a>{{end}}
+{{if not .UnitPullsGlobalDisabled}}<a class="item anvil-pulls{{if .PageIsPulls}} active{{end}}" title="{{ctx.Locale.Tr "pull_requests"}}" {{if .PageIsPulls}}aria-current="page" {{end}}href="{{AppSubUrl}}/pulls?type=your_repositories">{{svg "octicon-git-pull-request"}}{{ctx.Locale.Tr "pull_requests"}}</a>{{end}}
+{{if and $organization (not .UnitProjectsGlobalDisabled)}}{{$here := and .PageIsViewProjects (eq .ContextUser.Name $organization)}}<a class="item anvil-projects{{if $here}} active{{end}}" title="{{ctx.Locale.Tr "user.projects"}}" {{if $here}}aria-current="page" {{end}}href="{{AppSubUrl}}/{{$organization}}/-/projects">{{svg "octicon-project"}}{{ctx.Locale.Tr "user.projects"}}</a>{{end}}
+{{if and .ShowMilestonesDashboardPage (not (and .UnitIssuesGlobalDisabled .UnitPullsGlobalDisabled))}}<a class="item anvil-milestones{{if .PageIsMilestonesDashboard}} active{{end}}" title="{{ctx.Locale.Tr "milestones"}}" {{if .PageIsMilestonesDashboard}}aria-current="page" {{end}}href="{{AppSubUrl}}/milestones">{{svg "octicon-milestone"}}{{ctx.Locale.Tr "milestones"}}</a>{{end}}
+<div class="anvil-recent" data-user="{{.SignedUser.ID}}" data-organization="{{$organization}}"{{with .Repository}} data-id="{{.ID}}" data-name="{{.FullName}}" data-avatar="{{.RelAvatarLink ctx}}"{{if not .IsEmpty}} data-code{{end}}{{end}}>
+	<span>Recent</span>
+</div>
+<script>
+	(() => {
+		const list = document.querySelector('.anvil-recent');
+		const album = `anvil-pictures-${list.dataset.user}`;
+		const pictures = JSON.parse(localStorage.getItem(album) ?? '{}');
+		const keep = (path, avatar) => {
+			pictures[path] = avatar || undefined;
+			localStorage.setItem(album, JSON.stringify(pictures));
+		};
+		window.anvilTile = (path, avatar) => {
+			const tile = document.createElement('span');
+			tile.className = 'anvil-tile';
+			tile.append(document.querySelector('.anvil-all svg').cloneNode(true));
+			tile.dataset.path = path;
+			tile.setAttribute('aria-hidden', 'true');
+			if (avatar !== undefined) keep(path, avatar);
+			if (!pictures[path]) return tile;
+			const picture = Object.assign(new Image(), {className: 'anvil-tile', src: pictures[path], alt: ''});
+			picture.dataset.path = path;
+			picture.addEventListener('error', () => {
+				keep(path);
+				picture.replaceWith(tile);
+			});
+			return picture;
+		};
+		const base = window.config.appSubUrl;
+		const seen = `anvil-pictures-at-${list.dataset.user}`;
+		const facts = `anvil-facts-${list.dataset.user}`;
+		window.anvilFacts = () => JSON.parse(localStorage.getItem(facts) ?? '{}');
+		const lookUp = async (page, known = {}) => {
+			const response = await fetch(`${base}/explore/repos?sort=alphabetically&page=${page}`);
+			if (!response.ok || response.redirected) return;
+			const found = new DOMParser().parseFromString(await response.text(), 'text/html');
+			for (const row of found.querySelectorAll('.explore .flex-item')) {
+				const path = [...row.querySelectorAll('.flex-item-title a.name')].at(-1).getAttribute('href').slice(base.length + 1);
+				const avatar = row.querySelector('.flex-item-leading img')?.getAttribute('src') ?? '';
+				const language = row.querySelector('.color-icon');
+				known[path] = {language: language?.parentNode.textContent.trim(), color: language?.style.backgroundColor, topics: [...row.querySelectorAll('.repo-topics a')].map((topic) => topic.textContent)};
+				if ((pictures[path] ?? '') === avatar) continue;
+				keep(path, avatar);
+				for (const tile of document.querySelectorAll(`.anvil-tile[data-path="${CSS.escape(path)}"]`)) tile.replaceWith(window.anvilTile(path));
+			}
+			if (found.querySelector('.pagination .active.item + .item:not(.navigation)')) return lookUp(page + 1, known);
+			localStorage.setItem(facts, JSON.stringify(known));
+			localStorage.setItem(seen, Date.now());
+			window.dispatchEvent(new Event('anvil-facts'));
+		};
+		if (!localStorage.getItem(facts) || Date.now() - Number(localStorage.getItem(seen)) > 36e5) {
+			window.addEventListener('load', () => lookUp(1).catch(() => {}));
+		}
+		const key = `anvil-repositories-${list.dataset.user}`;
+		const here = list.dataset.id && {id: Number(list.dataset.id), name: list.dataset.name};
+		const short = ({name}) => name.split('/')[1];
+		const link = (repository, _, all) => {
+			const node = Object.assign(document.createElement('a'), {className: 'item', href: `${base}/${repository.name}`, title: repository.name});
+			const unique = all.filter((other) => short(other) === short(repository)).length === 1;
+			node.append(window.anvilTile(repository.name, repository.id === here?.id ? list.dataset.avatar : undefined), Object.assign(document.createElement('span'), {textContent: unique ? short(repository) : repository.name}));
+			if (repository.id === here?.id) {
+				node.classList.add('active');
+				node.setAttribute('aria-current', 'true');
+			}
+			return node;
+		};
+		const opened = () => JSON.parse(localStorage.getItem(key) ?? '[]');
+		const draw = () => list.replaceChildren(list.firstElementChild, ...opened().map(link));
+		if (here) localStorage.setItem(key, JSON.stringify([here, ...opened().filter(({id}) => id !== here.id)].slice(0, 5)));
+		draw();
+		window.addEventListener('storage', (event) => event.key === key && draw());
+		window.addEventListener('pageshow', (event) => event.persisted && draw());
+	})();
+</script>
+{{$tools := `${THEME_TOOLS}`}}
+{{if StringUtils.Contains $tools "="}}
+<div class="anvil-tools">
+	<span>Tools</span>
+	{{range StringUtils.Split $tools ","}}
+	{{$tool := StringUtils.Cut . "="}}
+	{{if index $tool 2}}<a class="item" href="{{index $tool 1}}" target="_blank" rel="noopener noreferrer">{{svg "octicon-link-external"}}{{index $tool 0}}</a>{{end}}
+	{{end}}
+</div>
+{{end}}
+{{$theme := ThemeName .SignedUser}}
+<form class="anvil-theme" method="post" action="{{AppSubUrl}}/user/settings/appearance/theme">
+	<span>{{ctx.Locale.Tr "settings.ui"}}</span>
+	<button name="theme" value="anvil-light" aria-pressed="{{eq $theme "anvil-light"}}" title="Light theme" aria-label="Light theme">{{svg "octicon-sun"}}</button>
+	<button name="theme" value="anvil-dark" aria-pressed="{{eq $theme "anvil-dark"}}" title="Dark theme" aria-label="Dark theme">{{svg "octicon-moon"}}</button>
+	<button name="theme" value="anvil-auto" aria-pressed="{{eq $theme "anvil-auto"}}" title="Same as the device" aria-label="Same as the device">{{svg "octicon-device-desktop"}}</button>
+</form>
+{{end}}

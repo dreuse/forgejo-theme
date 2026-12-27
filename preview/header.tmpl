@@ -1,0 +1,20 @@
+{{if .PageIsSignIn}}
+<style>
+  .oauth-login-link[href="/user/oauth2/Microsoft"] > .gitea-openid {
+    display: none;
+  }
+  .oauth-login-link[href="/user/oauth2/Microsoft"]::before {
+    content: "";
+    width: 28px;
+    height: 28px;
+    margin-inline-end: 0.5rem;
+    background:
+      linear-gradient(#f25022, #f25022) 3px 3px,
+      linear-gradient(#7fba00, #7fba00) 15px 3px,
+      linear-gradient(#00a4ef, #00a4ef) 3px 15px,
+      linear-gradient(#ffb900, #ffb900) 15px 15px;
+    background-size: 10px 10px;
+    background-repeat: no-repeat;
+  }
+</style>
+{{end}}

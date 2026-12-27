@@ -1,0 +1,9 @@
+<header class="anvil-comments" id="anvil-comments"{{if .IsSigned}} data-me="{{.SignedUser.HomeLink}}"{{end}}>
+	<h2>Comments</h2>
+	<div role="group" aria-label="Show">
+		<button type="button" value="all" aria-pressed="true">All</button>
+		<button type="button" value="unresolved" aria-pressed="false">Unresolved <span></span></button>
+		{{if .IsSigned}}<button type="button" value="mine" aria-pressed="false">Mine</button>{{end}}
+	</div>
+	<p role="status"></p>
+</header>

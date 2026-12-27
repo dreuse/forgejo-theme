@@ -1,0 +1,320 @@
+{{if and .PageIsActions (StringUtils.HasPrefix (ThemeName .SignedUser) "anvil")}}
+<script>
+	(() => {
+		const view = document.getElementById('repo-action-view');
+		if (!view || location.hash) return;
+		const waiting = new Set(['.octicon-x-circle-fill', '.octicon-meter']);
+		const timer = setInterval(() => {
+			const run = view.querySelector('.action-view-container');
+			if (!run) return;
+			for (const icon of waiting) {
+				const step = view.querySelector(`.job-step-summary ${icon}`)?.closest('.job-step-summary');
+				if (!step) continue;
+				waiting.delete(icon);
+				if (!step.matches('.selected')) step.click();
+			}
+			if (!run.matches('.interval-pending')) clearInterval(timer);
+		}, 200);
+	})();
+</script>
+{{end}}
+{{if and .IsSigned (StringUtils.HasPrefix (ThemeName .SignedUser) "anvil")}}
+<script>
+	document.querySelector('.anvil-tabs [aria-current]')?.scrollIntoView({block: 'nearest', inline: 'center'});
+	for (const file of document.querySelectorAll('.file-comment, .dropzone-attachments a')) {
+		(file.querySelector('.svg') ?? file).setAttribute('title', file.textContent.trim());
+	}
+	{{if and .PageIsSettingsHooks (not .Repository)}}
+	document.querySelector(':is(.user-setting-content, .org-setting-content) > h4')?.firstChild.replaceWith({{ctx.Locale.TrString "repo.settings.hooks"}});
+	{{end}}
+	const menu = document.querySelector('.flex-container-nav:has(.header.item, .active.item, [aria-current])');
+	if (menu) {
+		const button = Object.assign(document.createElement('button'), {type: 'button', className: 'anvil-menu', textContent: ([...menu.querySelectorAll('.active.item, [aria-current]')].at(-1) ?? menu.querySelector('.header.item')).textContent.trim(), ariaExpanded: 'false'});
+		button.addEventListener('click', () => button.ariaExpanded = button.ariaExpanded !== 'true');
+		menu.prepend(button);
+	}
+	const themes = document.querySelector('.anvil-theme');
+	if (themes) {
+		const row = document.createElement('li');
+		row.append(themes);
+		document.querySelector('[form="logout-user-action"]').closest('ul').querySelector('hr').before(document.createElement('hr'), row);
+	}
+	themes?.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		const form = event.currentTarget;
+		const show = (theme) => {
+			const old = [...document.querySelectorAll('link[href*="/css/theme-"]')];
+			const sheet = old.at(-1).cloneNode();
+			sheet.href = sheet.href.replace(/theme-[^/]+\.css/, `theme-${theme}.css`);
+			sheet.onload = () => old.forEach((link) => link.remove());
+			old.at(-1).after(sheet);
+			document.documentElement.dataset.theme = theme;
+			for (const button of form.querySelectorAll('button')) button.setAttribute('aria-pressed', button.value === theme);
+		};
+		const before = document.documentElement.dataset.theme;
+		const theme = event.submitter.value;
+		show(theme);
+		const saved = await fetch(form.action, {method: 'POST', body: new URLSearchParams({theme})}).then((response) => response.ok && response.url.endsWith('/user/settings/appearance'), () => false);
+		if (!saved) show(before);
+	});
+</script>
+<dialog class="anvil-finder" aria-label="Search">
+	<label>{{svg "octicon-search"}}<input type="text" role="combobox" aria-label="Search" placeholder="Repositories, issues, pull requests, projects…" aria-expanded="false" aria-controls="anvil-found" aria-autocomplete="list" autocomplete="off" spellcheck="false"></label>
+	<div id="anvil-found" role="listbox" aria-label="Results"></div>
+	<p role="status"></p>
+	<a href="{{AppSubUrl}}/explore/repos">Browse all repositories</a>
+</dialog>
+<template id="anvil-found-icons">
+	{{svg "octicon-issue-opened" 16 "text green"}}{{svg "octicon-issue-closed" 16 "text red"}}
+	{{svg "octicon-git-pull-request" 16 "text green"}}{{svg "octicon-git-pull-request-draft" 16 "text grey"}}{{svg "octicon-git-pull-request-closed" 16 "text red"}}{{svg "octicon-git-merge" 16 "text purple"}}
+	{{svg "octicon-project" 16 "text grey"}}{{svg "octicon-milestone" 16 "text grey"}}{{svg "octicon-code" 16 "text grey"}}{{svg "octicon-search" 16 "text grey"}}
+</template>
+<template id="anvil-switch"><button class="anvil-switch" type="button" aria-haspopup="dialog" aria-label="Switch repository" title="Switch repository">{{svg "octicon-triangle-down"}}</button></template>
+<script>
+	(() => {
+		const opener = document.querySelector('.anvil-find');
+		if (!opener) return;
+		const text = {
+			failed: (names) => `Did not load: ${names}. Check the connection and try again.`,
+			noMatch: 'Nothing found. Issues and pull requests only match whole words.',
+			all: (name) => `See all in ${name}`,
+			people: 'People',
+			code: 'Code',
+			inCode: (name) => `Search the code of ${name}`,
+		};
+		const base = window.config.appSubUrl;
+		const sidebar = document.querySelector('.anvil-recent');
+		const {organization, id: hereId, name: here, code} = sidebar.dataset;
+		const key = `anvil-repositories-${sidebar.dataset.user}`;
+		const recent = () => JSON.parse(localStorage.getItem(key) ?? '[]');
+		const finder = document.querySelector('.anvil-finder');
+		const input = finder.querySelector('input');
+		const list = finder.querySelector('[role="listbox"]');
+		const status = finder.querySelector('[role="status"]');
+		const icons = document.getElementById('anvil-found-icons').content;
+		const icon = (name) => icons.querySelector(`.octicon-${name}`).cloneNode(true);
+		const element = (tag, properties, ...children) => {
+			const node = Object.assign(document.createElement(tag), properties);
+			node.append(...children);
+			return node;
+		};
+
+		if (document.querySelector('.error-code') && !document.querySelector('.repo-header')) {
+			const gone = ({name}) => `${location.pathname}/`.startsWith(`${base}/${name}/`);
+			localStorage.setItem(key, JSON.stringify(recent().filter((repository) => !gone(repository))));
+		}
+
+		const load = async (path) => {
+			const response = await fetch(base + path, {signal: AbortSignal.timeout(10000)});
+			if (!response.ok && response.status !== 404 || response.redirected) throw new Error(`${path}: ${response.status}`);
+			return response;
+		};
+		const short = (name) => name.replace(`${organization}/`, '');
+		const repository = (name) => {
+			const [owner, own] = name.split('/');
+			return {href: `${base}/${name}`, lead: window.anvilTile(name), title: [element('span', {}, `${owner} / `), own]};
+		};
+		const repositories = async (query) => {
+			const {data} = await (await load(`/repo/search?sort=updated&order=desc&limit=50&q=${encodeURIComponent(query)}`)).json();
+			const names = data.map(({repository}) => repository.full_name);
+			if (!query) return [...new Set([...recent().map(({name}) => name), ...names])].filter((name) => name !== here).map(repository);
+			const rank = (name) => {
+				const own = name.split('/')[1].toLowerCase();
+				return own === query.toLowerCase() ? 0 : own.startsWith(query.toLowerCase()) ? 1 : 2;
+			};
+			return names.sort((a, b) => rank(a) - rank(b)).map(repository);
+		};
+		const pullIcon = (pull, state) => pull.merged ? 'git-merge' : state === 'closed' ? 'git-pull-request-closed' : pull.draft ? 'git-pull-request-draft' : 'git-pull-request';
+		const issues = (type) => async (query) => {
+			const found = await (await load(`/issues/search?type=${type}&state=all&sort=relevance&limit=6&priority_repo_id=${hereId ?? ''}&q=${encodeURIComponent(query)}`)).json();
+			return found.map(({html_url: href, title, number, state, pull_request: pull, repository: {full_name: name}}) => ({
+				href, title, note: `${short(name)} #${number}`, lead: icon(pull ? pullIcon(pull, state) : state === 'closed' ? 'issue-closed' : 'issue-opened'),
+			}));
+		};
+		const cards = async (path, name, query) => {
+			const pages = await Promise.all(['open', 'closed'].map(async (state) => (await load(`${path}?state=${state}&q=${encodeURIComponent(query)}`)).text()));
+			const links = pages.flatMap((page) => [...new DOMParser().parseFromString(page, 'text/html').querySelectorAll('.milestone-card > .milestone-header h3 a')]);
+			return links.map((link) => {
+				const [owner, own] = link.getAttribute('href').slice(base.length + 1).split('/');
+				return {href: link.getAttribute('href'), title: link.textContent.trim(), lead: icon(name), note: own === '-' ? owner : short(`${owner}/${own}`)};
+			});
+		};
+		const boards = [organization && `/${organization}/-/projects`, here && `/${here}/projects`].filter(Boolean);
+		const people = async (query) => {
+			const {data} = await (await load(`/user/search_candidates?q=${encodeURIComponent(query)}`)).json();
+			return data.map((person) => ({
+				href: `${base}/${person.login}`, title: person.full_name || person.login, note: person.login,
+				lead: element('img', {className: 'ui avatar', src: person.avatar_url, alt: '', width: 20, height: 20}),
+			}));
+		};
+		const sources = [
+			{name: {{ctx.Locale.TrString "user.repositories"}}, all: '/explore/repos?q=', find: repositories},
+			{name: {{ctx.Locale.TrString "issues"}}, all: '/issues?type=your_repositories&q=', find: issues('issues')},
+			{name: {{ctx.Locale.TrString "pull_requests"}}, all: '/pulls?type=your_repositories&q=', find: issues('pulls')},
+			{name: {{ctx.Locale.TrString "user.projects"}}, all: `${boards[0]}?q=`, find: async (query) => (await Promise.all(boards.map((path) => cards(path, 'project', query)))).flat()},
+			{name: {{ctx.Locale.TrString "milestones"}}, all: '/milestones?q=', find: (query) => cards('/milestones', 'milestone', query)},
+			{name: text.people, all: '/explore/users?q=', find: people},
+			{name: text.code, find: async (query) => code === undefined ? [] : [{href: `${base}/${here}/search?q=${encodeURIComponent(query)}`, title: text.inCode(short(here)), lead: icon('code')}]},
+		];
+
+		let groups = [];
+		let searching;
+		let moved;
+		const typed = () => input.value.trim();
+		const options = () => [...list.querySelectorAll('[role="option"]')];
+		const selected = () => list.querySelector('[aria-selected="true"]');
+		const select = (option) => {
+			for (const other of options()) other.setAttribute('aria-selected', other === option);
+			input.setAttribute('aria-activedescendant', option?.id ?? '');
+			option?.scrollIntoView({block: 'nearest'});
+		};
+		const row = ({href, title, lead, note}) => {
+			const option = element('a', {href, tabIndex: -1}, lead, element('span', {}, ...[title].flat()));
+			if (note) option.append(element('small', {}, note));
+			option.setAttribute('role', 'option');
+			return option;
+		};
+		const group = ({name, all, items}) => {
+			const rows = typed() ? items.slice(0, 5) : items;
+			if (rows.length < items.length) rows.push({href: base + all + encodeURIComponent(typed()), title: text.all(name), lead: icon('search')});
+			const node = element('div', {}, element('span', {ariaHidden: 'true'}, name), ...rows.map(row));
+			node.setAttribute('role', 'group');
+			node.setAttribute('aria-label', name);
+			return node;
+		};
+		const draw = () => {
+			const kept = moved && selected()?.href;
+			list.replaceChildren(...groups.filter(({items}) => items?.length).map(group));
+			for (const [index, option] of options().entries()) option.id = `anvil-found-${index}`;
+			select(options().find(({href}) => href === kept) ?? options()[0]);
+			const failed = groups.filter(({items}) => items === null).map(({name}) => name);
+			const nothing = groups.every(({name, items}) => items && (!items.length || name === text.code));
+			status.textContent = failed.length ? text.failed(failed.join(', ')) : nothing ? text.noMatch : '';
+		};
+		const search = () => {
+			const query = typed();
+			const found = (query ? sources : sources.slice(0, 1)).map((source) => ({...source}));
+			const pause = new Promise((resolve) => setTimeout(resolve, query ? 200 : 0));
+			moved = false;
+			searching = found.map(async (source) => {
+				await pause;
+				if (query !== typed()) return;
+				groups = found;
+				source.items = await source.find(query).catch(() => null);
+				if (groups === found) draw();
+			});
+		};
+		const open = () => {
+			if (finder.open) return;
+			input.value = '';
+			groups = [{...sources[0], items: recent().map(({name}) => name).filter((name) => name !== here).map(repository)}];
+			finder.showModal();
+			draw();
+			input.ariaExpanded = 'true';
+			search();
+		};
+
+		const title = document.querySelector('.repo-header .flex-item-title');
+		if (title && here) {
+			title.prepend(window.anvilTile(here));
+			title.append(document.getElementById('anvil-switch').content);
+			title.querySelector('.anvil-switch').addEventListener('click', open);
+		}
+		for (const link of document.querySelectorAll(':is(.explore, .profile, .notification, .teams) .flex-item-title a.name:last-of-type')) {
+			const name = link.pathname.slice(base.length + 1);
+			const leading = link.closest('.flex-item').querySelector('.flex-item-leading');
+			if (name.split('/').length === 2) leading.replaceChildren(window.anvilTile(name, leading.querySelector('img')?.getAttribute('src') ?? ''));
+		}
+		if (matchMedia('(min-width: 768px)').matches) {
+			const DAY = 864e5;
+			const WEEK = 7 * DAY;
+			const shelf = `anvil-activity-${sidebar.dataset.user}`;
+			const known = JSON.parse(localStorage.getItem(shelf) ?? '{}');
+			const ask = async (name, wait = 300) => {
+				const response = await fetch(`${base}/${name}/activity/recent-commits/data`);
+				if (response.status === 202 && wait < 40000) {
+					await new Promise((done) => setTimeout(done, wait));
+					return ask(name, wait * 2);
+				}
+				if (response.status === 404) return [];
+				if (response.status !== 200) return null;
+				return Object.values(await response.json()).filter(({week, commits}) => commits && Date.now() - week < 52 * WEEK).map(({week, commits}) => [week, commits]);
+			};
+			const plot = (place, weeks) => {
+				const counts = Array(52).fill(0);
+				for (const [week, commits] of weeks) counts[51 - Math.floor((Date.now() - week) / WEEK)] += commits;
+				const total = counts.reduce((sum, commits) => sum + commits, 0);
+				if (!total) return;
+				const most = Math.max(10, ...counts);
+				const points = counts.map((commits, week) => `${week * 3 + 1},${(29 - commits / most * 27).toFixed(1)}`).join(' ');
+				place.title = `${total} commit${total === 1 ? '' : 's'} in the last year`;
+				place.setAttribute('aria-label', place.title);
+				place.innerHTML = `<svg viewBox="0 0 155 30" aria-hidden="true"><polyline points="${points}"/></svg>`;
+			};
+			const waiting = [];
+			for (const time of document.querySelectorAll(':is(.explore, .profile) .flex-item-main:has(a.name) > .flex-item-body:last-child relative-time')) {
+				const row = time.closest('.flex-item');
+				const name = [...row.querySelectorAll('a.name')].at(-1).pathname.slice(base.length + 1);
+				if (name.split('/').length !== 2) continue;
+				const place = element('a', {className: 'anvil-activity', href: `${base}/${name}/activity/recent-commits`});
+				row.append(place);
+				const updated = time.getAttribute('datetime');
+				const last = known[name];
+				if (last) plot(place, last.weeks);
+				if (!last || (last.updated !== updated && Date.now() - last.asked > DAY)) waiting.push({name, place, updated});
+			}
+			const work = async () => {
+				for (let next = waiting.shift(); next; next = waiting.shift()) {
+					const weeks = await ask(next.name).catch(() => null);
+					if (!weeks) continue;
+					known[next.name] = {updated: next.updated, asked: Date.now(), weeks};
+					localStorage.setItem(shelf, JSON.stringify(known));
+					plot(next.place, weeks);
+				}
+			};
+			window.addEventListener('load', () => {
+				work();
+				work();
+			});
+		}
+		const change = document.querySelector('form[action$="/settings/avatar"]');
+		if (change) {
+			const shown = document.querySelector('.org-avatar') ?? document.querySelector('#navbar summary img');
+			change.classList.add('anvil-avatar');
+			change.prepend(here ? window.anvilTile(here) : element('img', {className: 'anvil-tile', src: shown.src.split('?')[0], alt: ''}));
+		}
+		for (const link of document.querySelectorAll('nav.anvil-repos a[title]')) link.prepend(window.anvilTile(link.title, link.dataset.avatar));
+
+		opener.setAttribute('aria-haspopup', 'dialog');
+		opener.addEventListener('click', (event) => {
+			if (event.ctrlKey || event.metaKey) return;
+			event.preventDefault();
+			open();
+		});
+		document.addEventListener('keydown', (event) => {
+			if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+			event.preventDefault();
+			open();
+		});
+		input.addEventListener('input', search);
+		input.addEventListener('keydown', async (event) => {
+			if (event.isComposing) return;
+			const step = {ArrowDown: 1, ArrowUp: -1}[event.key];
+			if (step || event.key === 'Enter') event.preventDefault();
+			if (step) {
+				moved = true;
+				select(options().at((options().indexOf(selected()) + step) % options().length));
+			}
+			if (event.key === 'Enter') {
+				if (!moved) await searching[0];
+				if (!moved && !groups[0].items?.length) await Promise.all(searching);
+				if (finder.open) selected()?.click();
+			}
+		});
+		finder.addEventListener('close', () => input.ariaExpanded = 'false');
+		finder.addEventListener('click', (event) => {
+			if (event.target === finder) finder.close();
+		});
+	})();
+</script>
+{{end}}
