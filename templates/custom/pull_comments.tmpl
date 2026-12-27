@@ -1,0 +1,10 @@
+{{$pt := StringUtils.HasPrefix ctx.Locale.Lang "pt"}}
+<header class="anvil-comments" id="anvil-comments"{{if .IsSigned}} data-me="{{.SignedUser.HomeLink}}"{{end}}>
+	<h2>{{if $pt}}Comentários{{else}}Comments{{end}}</h2>
+	<div role="group" aria-label="{{if $pt}}Mostrar{{else}}Show{{end}}">
+		<button type="button" value="all" aria-pressed="true">{{if $pt}}Todos{{else}}All{{end}}</button>
+		<button type="button" value="unresolved" aria-pressed="false">{{if $pt}}Em aberto{{else}}Unresolved{{end}} <span></span></button>
+		{{if .IsSigned}}<button type="button" value="mine" aria-pressed="false">{{if $pt}}Meus{{else}}Mine{{end}}</button>{{end}}
+	</div>
+	<p role="status"></p>
+</header>

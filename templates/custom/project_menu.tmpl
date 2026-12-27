@@ -1,0 +1,14 @@
+<details class="dropdown dir-rtl anvil-more">
+	<summary class="ui basic button" aria-label="{{if StringUtils.HasPrefix ctx.Locale.Lang "pt"}}Ações do projeto{{else}}Project actions{{end}}">{{svg "octicon-kebab-horizontal"}}</summary>
+	<div class="content">
+		<ul>
+			<li><a href="{{.Link}}/edit?redirect=project">{{svg "octicon-pencil"}}{{ctx.Locale.Tr "repo.issues.label_edit"}}</a></li>
+			{{if .Project.IsClosed}}
+			<li><button class="link-action" type="button" data-url="{{.Link}}/open">{{svg "octicon-check"}}{{ctx.Locale.Tr "repo.projects.open"}}</button></li>
+			{{else}}
+			<li><button class="link-action" type="button" data-url="{{.Link}}/close">{{svg "octicon-archive"}}{{ctx.Locale.Tr "repo.projects.close"}}</button></li>
+			{{end}}
+			<li><button class="delete-button" type="button" data-url="{{.Link}}/delete" data-id="{{.Project.ID}}" data-modal-id="delete-project">{{svg "octicon-trash"}}{{ctx.Locale.Tr "repo.issues.label_delete"}}</button></li>
+		</ul>
+	</div>
+</details>

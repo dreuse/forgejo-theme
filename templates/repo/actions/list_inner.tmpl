@@ -1,0 +1,251 @@
+{{if StringUtils.HasPrefix (ThemeName .SignedUser) "anvil"}}
+{{if .HasWorkflowsOrRuns}}
+{{$pt := StringUtils.HasPrefix ctx.Locale.Lang "pt"}}
+{{$tabs := StringUtils.Split "failure,running,waiting,success" ","}}
+<div class="anvil-actions">
+	<nav class="anvil-workflows" aria-label="{{ctx.Locale.Tr "actions.runs.workflow"}}">
+		<a {{if not $.CurWorkflow}}aria-current="page" {{end}}href="?actor={{$.CurActor}}&status={{$.CurStatus}}">{{ctx.Locale.Tr "actions.runs.all_workflows"}}</a>
+		{{range .workflows}}
+			{{$parts := StringUtils.Split .Entry.Name "."}}
+			<a {{if eq .Entry.Name $.CurWorkflow}}aria-current="page" {{end}}href="?workflow={{.Entry.Name}}&actor={{$.CurActor}}&status={{$.CurStatus}}" data-tooltip-content="{{.Entry.Name}}">
+				<span>{{StringUtils.Join (slice $parts 0 (Eval (len $parts) "-" 1)) "."}}</span>
+				{{if .ErrMsg}}<span data-tooltip-content="{{.ErrMsg}}">{{svg "octicon-alert" 16 "text red"}}</span>{{end}}
+				{{if $.ActionsConfig.IsWorkflowDisabled .Entry.Name}}<span class="ui label">{{ctx.Locale.Tr "disabled"}}</span>{{end}}
+			</a>
+		{{end}}
+	</nav>
+	<div>
+		{{if and (gt (len .Runs) 1) (eq $.Page.Paginater.Current 1)}}
+			{{$longest := 1.0}}
+			{{range .Runs}}{{if and .Status.IsDone (gt .Duration.Seconds $longest)}}{{$longest = .Duration.Seconds}}{{end}}{{end}}
+			<section aria-labelledby="anvil-strip">
+				<h2 id="anvil-strip">{{if $pt}}Últimas {{len .Runs}} execuções, por duração{{else}}Last {{len .Runs}} runs, by duration{{end}}</h2>
+				<ul>
+					{{range $status := StringUtils.Split "success,failure,cancelled,skipped,running,waiting,blocked" ","}}
+						{{$count := 0}}
+						{{range $.Runs}}{{if eq .Status.String $status}}{{$count = Eval $count "+" 1}}{{end}}{{end}}
+						{{if $count}}<li>{{template "repo/actions/status" (dict "status" $status "size" 15)}}{{$count}} <span>{{ctx.Locale.Tr (printf "actions.status.%s" $status)}}</span></li>{{end}}
+					{{end}}
+				</ul>
+				<div class="anvil-bars" aria-hidden="true" style="--longest: {{$longest}}">
+					{{range .Runs}}<a tabindex="-1" href="{{.Link}}" data-status="{{.Status}}" data-tooltip-content="#{{.Index}}, {{ctx.Locale.Tr (printf "actions.status.%s" .Status)}}, {{.Duration}}"><span style="--seconds: {{.Duration.Seconds}}"></span></a>{{end}}
+				</div>
+			</section>
+		{{end}}
+		<div class="anvil-filters">
+			<nav class="switch" aria-label="{{ctx.Locale.Tr "actions.runs.status"}}">
+				<a class="item{{if not $.CurStatus}} active{{end}}" {{if not $.CurStatus}}aria-current="page" {{end}}href="?workflow={{$.CurWorkflow}}&actor={{$.CurActor}}&status=0">{{if $pt}}Todas{{else}}All{{end}}</a>
+				{{range $status := $tabs}}
+					{{range $.StatusInfoList}}
+						{{if eq .DisplayedStatus (ctx.Locale.TrString (printf "actions.status.%s" $status))}}
+							<a class="item{{if eq .Status $.CurStatus}} active{{end}}" {{if eq .Status $.CurStatus}}aria-current="page" {{end}}href="?workflow={{$.CurWorkflow}}&actor={{$.CurActor}}&status={{.Status}}">{{.DisplayedStatus}}</a>
+						{{end}}
+					{{end}}
+				{{end}}
+			</nav>
+			<div class="ui secondary filter menu">
+				<div id="reloading-indicator" class="htmx-indicator"></div>
+				{{$other := ""}}
+				{{$shown := ""}}
+				{{range $tabs}}{{$shown = printf "%s,%s" $shown (ctx.Locale.TrString (printf "actions.status.%s" .))}}{{end}}
+				{{range .StatusInfoList}}{{if and (eq .Status $.CurStatus) (not (SliceUtils.Contains (StringUtils.Split $shown ",") .DisplayedStatus))}}{{$other = .DisplayedStatus}}{{end}}{{end}}
+				<div id="status_dropdown" class="ui dropdown jump item">
+					<span class="text">{{if $other}}{{$other}}{{else if $pt}}Outro status{{else}}Other status{{end}}</span>
+					{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+					<div class="menu">
+						{{range .StatusInfoList}}
+							{{if not (SliceUtils.Contains (StringUtils.Split $shown ",") .DisplayedStatus)}}<a class="item{{if eq .Status $.CurStatus}} active{{end}}" href="?workflow={{$.CurWorkflow}}&actor={{$.CurActor}}&status={{.Status}}">{{.DisplayedStatus}}</a>{{end}}
+						{{end}}
+					</div>
+				</div>
+				<div id="actor_dropdown" class="ui{{if not .Actors}} disabled{{end}} dropdown jump item">
+					{{$actor := ctx.Locale.TrString "actions.runs.actor"}}
+					{{range .Actors}}{{if eq .ID $.CurActor}}{{$actor = .GetDisplayName}}{{end}}{{end}}
+					<span class="text">{{$actor}}</span>
+					{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+					<div class="menu">
+						<div class="ui icon search input">
+							<i class="icon">{{svg "octicon-search"}}</i>
+							<input type="text" placeholder="{{ctx.Locale.Tr "actions.runs.actor"}}">
+						</div>
+						<a class="item{{if not $.CurActor}} active{{end}}" href="?workflow={{$.CurWorkflow}}&status={{$.CurStatus}}&actor=0">{{ctx.Locale.Tr "actions.runs.actors_no_select"}}</a>
+						{{range .Actors}}
+							<a class="item{{if eq .ID $.CurActor}} active{{end}}" href="?workflow={{$.CurWorkflow}}&actor={{.ID}}&status={{$.CurStatus}}">{{ctx.AvatarUtils.Avatar . 20}} {{.GetDisplayName}}</a>
+						{{end}}
+					</div>
+				</div>
+				{{if .AllowDisableOrEnableWorkflow}}
+					<details class="dropdown dir-rtl">
+						<summary aria-label="{{ctx.Locale.Tr "profile.actions.tooltip"}}" data-tooltip-content="{{ctx.Locale.Tr "profile.actions.tooltip"}}">{{svg "octicon-kebab-horizontal"}}</summary>
+						<div class="content">
+							<ul>
+								<li><a class="link-action" data-url="{{$.Link}}/{{if .CurWorkflowDisabled}}enable{{else}}disable{{end}}?workflow={{$.CurWorkflow}}&actor={{.CurActor}}&status={{$.CurStatus}}" href="#noscroll">{{if .CurWorkflowDisabled}}{{ctx.Locale.Tr "actions.workflow.enable"}}{{else}}{{ctx.Locale.Tr "actions.workflow.disable"}}{{end}}</a></li>
+							</ul>
+						</div>
+					</details>
+				{{end}}
+			</div>
+			{{if $.CurWorkflowDispatch}}{{template "repo/actions/dispatch" .}}{{end}}
+		</div>
+		<div class="flex-list run-list">
+			{{if not .Runs}}
+				<div class="empty-placeholder">
+					{{svg "octicon-no-entry" 48}}
+					<h2>{{if $.IsFiltered}}{{ctx.Locale.Tr "actions.runs.no_results"}}{{else}}{{ctx.Locale.Tr "actions.runs.no_runs"}}{{end}}</h2>
+				</div>
+			{{end}}
+			{{range .Runs}}
+				{{$parts := StringUtils.Split .WorkflowID "."}}
+				<div class="flex-item" data-status="{{.Status}}">
+					{{template "repo/actions/status" (dict "status" .Status.String "size" 18)}}
+					<div class="flex-item-main">
+						<div class="flex-item-title">
+							<a title="{{.Title}}" href="{{.Link}}">{{if .Title}}{{RenderCommitMessage ctx .Title ($.Repository.ComposeMetas ctx)}}{{else}}{{ctx.Locale.Tr "actions.runs.empty_commit_message"}}{{end}}</a>
+							{{if .Prioritize}}<span class="ui label">{{ctx.Locale.Tr "actions.runs.prioritized_run"}}</span>{{end}}
+						</div>
+						<div class="flex-item-body">
+							<span class="anvil-workflow">{{StringUtils.Join (slice $parts 0 (Eval (len $parts) "-" 1)) "."}}</span> #{{.Index}} ·
+							{{if .IsScheduledRun -}}
+								{{ctx.Locale.Tr "actions.runs.scheduled_description" .CommitLink (ShortSha .CommitSHA)}}
+							{{else if .IsDispatchedRun -}}
+								{{ctx.Locale.Tr "actions.runs.workflow_dispatch_description" .CommitLink (ShortSha .CommitSHA) .TriggerUser.HomeLink .TriggerUser.GetDisplayName}}
+							{{else -}}
+								{{ctx.Locale.Tr "actions.runs.on_push_description" .CommitLink (ShortSha .CommitSHA) .TriggerUser.HomeLink .TriggerUser.GetDisplayName}}
+							{{end -}}
+						</div>
+					</div>
+					{{if .IsRefDeleted}}
+						<span class="anvil-ref tw-line-through" data-tooltip-content="{{.PrettyRef}}"><span class="gt-ellipsis">{{.PrettyRef}}</span></span>
+					{{else}}
+						<a class="anvil-ref" href="{{.RefLink}}" data-tooltip-content="{{.PrettyRef}}"><span class="gt-ellipsis">{{.PrettyRef}}</span></a>
+					{{end}}
+					<span class="anvil-duration">{{if .Started}}{{.Duration}}{{end}}</span>
+					<span class="anvil-time">{{DateUtils.TimeSince .Updated}}</span>
+					{{if and (not .Status.IsDone) ($.Permission.CanWrite $.UnitTypeActions)}}
+						<details class="dropdown dir-rtl">
+							<summary aria-label="{{ctx.Locale.Tr "actions.runs.options"}}">{{svg "octicon-kebab-horizontal"}}</summary>
+							<form id="de_prioritize_{{.Index}}" method="post" action="{{.Link}}/{{if .Prioritize}}deprioritize{{else}}prioritize{{end}}">
+								<input type="hidden" name="workflow" value="{{$.CurWorkflow}}">
+								<input type="hidden" name="actor" value="{{$.CurActor}}">
+								<input type="hidden" name="status" value="{{$.CurStatus}}">
+								<input type="hidden" name="page" value="{{$.Page.Paginater.Current}}">
+							</form>
+							<div class="content">
+								<ul>
+									<li><button form="de_prioritize_{{.Index}}">{{if .Prioritize}}{{ctx.Locale.Tr "actions.runs.deprioritize_run"}}{{else}}{{ctx.Locale.Tr "actions.runs.prioritize_run"}}{{end}}</button></li>
+								</ul>
+							</div>
+						</details>
+					{{else}}
+						{{ctx.AvatarUtils.Avatar .TriggerUser 24}}
+					{{end}}
+				</div>
+			{{end}}
+		</div>
+		{{template "base/paginate" .}}
+	</div>
+</div>
+{{else}}
+	{{template "repo/actions/no_workflows" .}}
+{{end}}
+{{else}}
+{{if .HasWorkflowsOrRuns}}
+<div class="ui stackable grid">
+	<div class="four wide column">
+		<div class="ui fluid vertical menu actions-menu">
+			<a class="item{{if not $.CurWorkflow}} active{{end}}" href="?actor={{$.CurActor}}&status={{$.CurStatus}}">{{ctx.Locale.Tr "actions.runs.all_workflows"}}</a>
+			{{range .workflows}}
+				<a class="item{{if eq .Entry.Name $.CurWorkflow}} active{{end}}" href="?workflow={{.Entry.Name}}&actor={{$.CurActor}}&status={{$.CurStatus}}">
+					<span class="content" data-tooltip-content="{{.Entry.Name}}">
+						{{.Entry.Name}}
+					</span>
+
+					{{if .ErrMsg}}
+						<span class="error" data-tooltip-content="{{.ErrMsg}}">
+							{{svg "octicon-alert" 16 "text red"}}
+						</span>
+					{{end}}
+
+					{{if $.ActionsConfig.IsWorkflowDisabled .Entry.Name}}
+						<div class="ui red label">{{ctx.Locale.Tr "disabled"}}</div>
+					{{end}}
+				</a>
+			{{end}}
+		</div>
+	</div>
+	<div class="twelve wide column content">
+		<div class="ui secondary filter menu tw-justify-end tw-flex tw-items-center">
+			<div id="reloading-indicator" class="htmx-indicator"></div>
+
+			<!-- Actor -->
+			<div id="actor_dropdown" class="ui{{if not .Actors}} disabled{{end}} dropdown jump item">
+				<span class="text">{{ctx.Locale.Tr "actions.runs.actor"}}</span>
+				{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+				<div class="menu">
+					<div class="ui icon search input">
+						<i class="icon">{{svg "octicon-search"}}</i>
+						<input type="text" placeholder="{{ctx.Locale.Tr "actions.runs.actor"}}">
+					</div>
+					<a class="item{{if not $.CurActor}} active{{end}}" href="?workflow={{$.CurWorkflow}}&status={{$.CurStatus}}&actor=0">
+						{{ctx.Locale.Tr "actions.runs.actors_no_select"}}
+					</a>
+					{{range .Actors}}
+						<a class="item{{if eq .ID $.CurActor}} active{{end}}" href="?workflow={{$.CurWorkflow}}&actor={{.ID}}&status={{$.CurStatus}}">
+							{{ctx.AvatarUtils.Avatar . 20}} {{.GetDisplayName}}
+						</a>
+					{{end}}
+				</div>
+			</div>
+			<!-- Status -->
+			<div id="status_dropdown" class="ui dropdown jump item">
+				<span class="text">{{ctx.Locale.Tr "actions.runs.status"}}</span>
+				{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+				<div class="menu">
+					<div class="ui icon search input">
+						<i class="icon">{{svg "octicon-search"}}</i>
+						<input type="text" placeholder="{{ctx.Locale.Tr "actions.runs.status"}}">
+					</div>
+					<a class="item{{if not $.CurStatus}} active{{end}}" href="?workflow={{$.CurWorkflow}}&actor={{$.CurActor}}&status=0">
+						{{ctx.Locale.Tr "actions.runs.status_no_select"}}
+					</a>
+					{{range .StatusInfoList}}
+						<a class="item{{if eq .Status $.CurStatus}} active{{end}}" href="?workflow={{$.CurWorkflow}}&actor={{$.CurActor}}&status={{.Status}}">
+							{{.DisplayedStatus}}
+						</a>
+					{{end}}
+				</div>
+			</div>
+
+			{{if .AllowDisableOrEnableWorkflow}}
+				<details class="dropdown dir-rtl">
+					<summary class="border" data-tooltip-content="{{ctx.Locale.Tr "profile.actions.tooltip"}}">
+						{{svg "octicon-kebab-horizontal"}}
+					</summary>
+					<div class="content">
+						<ul>
+							<li>
+								<a class="link-action" data-url="{{$.Link}}/{{if .CurWorkflowDisabled}}enable{{else}}disable{{end}}?workflow={{$.CurWorkflow}}&actor={{.CurActor}}&status={{$.CurStatus}}" href="#noscroll">
+									{{if .CurWorkflowDisabled}}
+										{{ctx.Locale.Tr "actions.workflow.enable"}}
+									{{else}}
+										{{ctx.Locale.Tr "actions.workflow.disable"}}
+									{{end}}
+								</a>
+							</li>
+						</ul>
+					</div>
+				</details>
+			{{end}}
+		</div>
+
+		{{if $.CurWorkflowDispatch}}
+			{{template "repo/actions/dispatch" .}}
+		{{end}}
+
+		{{template "repo/actions/runs_list" .}}
+	</div>
+</div>
+{{else}}
+	{{template "repo/actions/no_workflows" .}}
+{{end}}
+{{end}}

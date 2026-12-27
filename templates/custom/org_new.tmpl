@@ -1,0 +1,4 @@
+{{if .CanCreateOrgRepo}}
+{{if not .DisableMigrations}}<a class="secondary button" href="{{AppSubUrl}}/repo/migrate?org={{.Org.ID}}&mirror=1">{{ctx.Locale.Tr "new_migrate.link"}}</a>{{end}}
+<a class="primary button" href="{{AppSubUrl}}/repo/create?org={{.Org.ID}}">{{svg "octicon-repo"}}{{ctx.Locale.Tr "new_repo.link"}}</a>
+{{end}}

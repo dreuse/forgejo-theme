@@ -1,0 +1,71 @@
+# Anvil
+
+A light and dark theme for [Forgejo](https://forgejo.org), with its own sidebar, home page, project board, table and roadmap. In English and Portuguese.
+
+![Home page in the light theme](preview/home.png)
+
+![Project board in the dark theme](preview/board.png)
+
+Made for Forgejo 17.0.4. It does not work on Gitea. The theme replaces some of Forgejo's page templates, so remove it or update it before you upgrade Forgejo.
+
+## Install
+
+`CUSTOM` is Forgejo's custom folder, for example `/var/lib/gitea/custom`. Files there with the same name are overwritten.
+
+```sh
+export CUSTOM=/var/lib/gitea/custom
+export THEME_TOOLS= THEME_ORGANIZATION= THEME_LOGIN_IMAGE=
+
+mkdir -p "$CUSTOM/public/assets/css" "$CUSTOM/templates"
+cp css/* "$CUSTOM/public/assets/css/"
+cp -R templates/. "$CUSTOM/templates/"
+envsubst '$THEME_TOOLS $THEME_ORGANIZATION $THEME_LOGIN_IMAGE' <templates/custom/extra_links.tmpl >"$CUSTOM/templates/custom/extra_links.tmpl"
+```
+
+Add the theme to `app.ini` and restart Forgejo. People who already chose a theme keep it until they change it in their settings.
+
+```ini
+[ui]
+DEFAULT_THEME = anvil-auto
+THEMES = anvil-auto,anvil-light,anvil-dark,forgejo-auto,forgejo-light,forgejo-dark
+```
+
+## Run
+
+```sh
+npm run preview # recreates a local Forgejo with sample data on http://127.0.0.1:3300, needs Docker
+```
+
+Sign in as `marina`. The password is `PASSWORD` in `preview/seed.py`.
+
+## Test
+
+```sh
+npm ci
+npx playwright-core install --only-shell chromium
+npm test # needs the preview running
+```
+
+## Environment
+
+Theme, all optional:
+
+```sh
+THEME_TOOLS=          # links in the sidebar, such as Docs=https://docs.example.com,Chat=https://chat.example.com
+THEME_ORGANIZATION=   # organization whose projects the sidebar links to
+THEME_LOGIN_IMAGE=    # picture beside the sign-in form, such as /assets/img/login.svg
+```
+
+Preview, all optional:
+
+```sh
+PORT=3300
+THEME=anvil-auto
+APP_NAME="Forgejo: Beyond coding. We forge."
+BRAND=                # folder with logo.svg and other pictures for /assets/img
+PASSWORD_LOGIN=true
+```
+
+## License
+
+GPL-3.0-or-later. Some templates are changed copies of Forgejo's. The file icons are Microsoft's, under the MIT license in `css/anvil-files.LICENSE.txt`.

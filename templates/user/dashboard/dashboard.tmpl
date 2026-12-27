@@ -1,0 +1,359 @@
+{{template "base/head" .}}
+{{if StringUtils.HasPrefix (ThemeName .SignedUser) "anvil"}}
+{{$pt := StringUtils.HasPrefix ctx.Locale.Lang "pt"}}
+{{$more := "Show more"}}{{if $pt}}{{$more = "Mostrar mais"}}{{end}}
+{{$folded := and .Feeds (gt (len .Feeds) 5) (not (StringUtils.Contains .CurrentURL "page="))}}
+<div role="main" aria-label="{{.Title}}" class="page-content dashboard anvil-page anvil-dashboard" data-scope="{{if .ContextUser.IsOrganization}}&owner={{.ContextUser.Name}}{{if .Team}}&team={{.Team.Name}}{{end}}{{end}}" data-owner="{{if .ContextUser.IsOrganization}}{{.ContextUser.Name}}/{{end}}" data-repos="uid={{.ContextUser.ID}}{{if .Team}}&team_id={{.Team.ID}}{{end}}"{{if not .DisableStars}} data-stars="{{.SignedUser.ID}}"{{end}}>
+	<div class="ui container">
+		{{template "base/alert" .}}
+		<header class="anvil-top">
+			<h1>{{ctx.Locale.Tr "home"}}</h1>
+			{{template "user/dashboard/navbar" .}}
+		</header>
+		<div class="anvil-columns">
+			<section id="anvil-work" aria-label="{{if $pt}}Trabalho{{else}}Work{{end}}">
+				<div class="anvil-tabs">
+					<button type="button" data-waiting data-list="review_requested" data-query="type=pulls&review_requested=true" data-empty="{{if $pt}}Nenhum pull request precisa da sua revisão.{{else}}No pull request needs your review.{{end}}">{{if $pt}}Para revisar{{else}}To review{{end}} <span></span></button>
+					<button type="button" data-stuck data-list="created_by" data-query="type=pulls&created=true" data-empty="{{if $pt}}Você não tem pull requests abertos. Envie um branch para começar um.{{else}}You have no open pull requests. Push a branch to start one.{{end}}">{{if $pt}}Seus{{else}}Yours{{end}} <span></span></button>
+					<button type="button" data-waiting data-list="assigned" data-query="assigned=true" data-empty="{{if $pt}}Nada está atribuído a você.{{else}}Nothing is assigned to you.{{end}}">{{if $pt}}Atribuídos{{else}}Assigned{{end}} <span></span></button>
+					<button type="button" data-list="your_repositories" data-query="type=pulls" data-empty="{{if $pt}}Nenhum pull request está aberto.{{else}}No pull request is open.{{end}}">{{if $pt}}Todos abertos{{else}}All open{{end}} <span></span></button>
+				</div>
+				<ul></ul>
+				<nav aria-label="{{if $pt}}Páginas da lista{{else}}Pages of the list{{end}}" hidden>
+					<span role="status"></span>
+					<button type="button" value="-1" title="{{if $pt}}Página anterior{{else}}Previous page{{end}}" aria-label="{{if $pt}}Página anterior{{else}}Previous page{{end}}">{{svg "octicon-chevron-left"}}</button>
+					<button type="button" value="1" title="{{if $pt}}Próxima página{{else}}Next page{{end}}" aria-label="{{if $pt}}Próxima página{{else}}Next page{{end}}">{{svg "octicon-chevron-right"}}</button>
+				</nav>
+			</section>
+			<section id="anvil-repos" aria-labelledby="anvil-repositories">
+				<h2 id="anvil-repositories">{{ctx.Locale.Tr "user.repositories"}}</h2>
+				<label>{{svg "octicon-search"}}<input type="search" aria-label="{{if $pt}}Buscar um repositório{{else}}Find a repository{{end}}" placeholder="{{if $pt}}Buscar um repositório{{else}}Find a repository{{end}}"></label>
+				<h3 hidden><a href="{{.SignedUser.HomeLink}}?tab=stars">{{if $pt}}Favoritos{{else}}Starred{{end}}</a></h3>
+				<ul></ul>
+				<h3 hidden>{{if $pt}}Atualizados recentemente{{else}}Recently updated{{end}}</h3>
+				<ul></ul>
+				<a href="{{AppSubUrl}}/explore/repos">{{if $pt}}Ver todos os repositórios{{else}}Browse all repositories{{end}}</a>
+			</section>
+			<section class="anvil-due anvil-folded" aria-labelledby="anvil-milestones" hidden>
+				<h2 id="anvil-milestones">{{if $pt}}Seus marcos{{else}}Your milestones{{end}}</h2>
+				<ul></ul>
+				<button class="anvil-more-of" type="button">{{$more}}</button>
+			</section>
+			<section{{if $folded}} class="anvil-folded"{{end}} aria-labelledby="anvil-activity">
+				<h2 id="anvil-activity">{{if $pt}}Atividade da equipe{{else}}Team activity{{end}}</h2>
+				{{if .Feeds}}
+					{{template "user/dashboard/feeds" .}}
+					{{if $folded}}<button class="anvil-more-of" type="button">{{$more}}</button>{{end}}
+				{{else}}
+					<p class="anvil-note">{{if $pt}}Nenhuma atividade ainda. Commits, pull requests e issues dos seus repositórios aparecem aqui.{{else}}No activity yet. Commits, pull requests and issues from your repositories will appear here.{{end}}</p>
+				{{end}}
+			</section>
+		</div>
+	</div>
+	<template>
+		<span data-icon="pull">{{svg "octicon-git-pull-request"}}</span>
+		<span data-icon="draft">{{svg "octicon-git-pull-request-draft"}}</span>
+		<span data-icon="issue">{{svg "octicon-issue-opened"}}</span>
+		<span data-icon="comments">{{svg "octicon-comment"}}</span>
+		<span data-icon="conflict">{{svg "octicon-alert"}}</span>
+		<span data-icon="rejected">{{svg "octicon-diff"}}</span>
+		<span data-icon="approved">{{svg "octicon-check"}}</span>
+		{{range StringUtils.Split "success,failure,error,warning,pending,skipped" ","}}<span data-icon="{{.}}">{{template "repo/commit_status" (dict "State" .)}}</span>{{end}}
+	</template>
+</div>
+<script type="module">
+const text = {{if $pt}}{
+	comments: (n) => n === 1 ? "1 comentário" : `${n} comentários`,
+	range: (first, last, total) => `${first}–${last} de ${total}`,
+	failed: "Esta lista não carregou.",
+	retry: "Tentar de novo",
+	noMatch: "Nenhum repositório encontrado. Confira o nome ou veja todos.",
+	noRepos: "Você ainda não tem repositórios.",
+	states: { conflict: "Conflitos", rejected: "Alterações solicitadas", approved: "Aprovado" },
+	progress: (done, left) => `${done}% concluído, ${left} em aberto`,
+	due: (date) => `Vence em ${date}`,
+	today: "Vence hoje",
+	late: (days) => days === 1 ? "1 dia de atraso" : `${days} dias de atraso`,
+	builds: { success: "Passou", failure: "Build falhou", error: "Build falhou", warning: "Com avisos", pending: "Em andamento", skipped: "Ignorado" },
+}{{else}}{
+	comments: (n) => n === 1 ? "1 comment" : `${n} comments`,
+	range: (first, last, total) => `${first}–${last} of ${total}`,
+	failed: "This list did not load.",
+	retry: "Try again",
+	noMatch: "No repository matches. Check the spelling or browse all of them.",
+	noRepos: "You have no repositories yet.",
+	states: { conflict: "Conflicts", rejected: "Changes requested", approved: "Approved" },
+	progress: (done, left) => `${done}% done, ${left} open`,
+	due: (date) => `Due ${date}`,
+	today: "Due today",
+	late: (days) => days === 1 ? "1 day late" : `${days} days late`,
+	builds: { success: "Passed", failure: "Build failed", error: "Build failed", warning: "Has warnings", pending: "Running", skipped: "Skipped" },
+}{{end}};
+const draft = {{ctx.Locale.TrString "repo.issues.draft_title"}};
+const base = window.config.appSubUrl;
+const root = document.querySelector(".anvil-dashboard");
+const { scope, repos, stars, owner } = root.dataset;
+const icons = root.querySelector("template").content;
+const icon = (name) => icons.querySelector(`[data-icon="${name}"]`).cloneNode(true);
+
+function element(tag, properties = {}, ...children) {
+	const node = Object.assign(document.createElement(tag), properties);
+	node.append(...children);
+	return node;
+}
+
+async function load(path) {
+	const response = await fetch(base + path, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(15000) });
+	if (response.redirected) location.assign(`${base}/user/login?redirect_to=${encodeURIComponent(location.pathname)}`);
+	if (!response.ok || response.redirected) throw new Error(`${path}: ${response.status}`);
+	return { items: await response.json(), total: Number(response.headers.get("x-total-count")) };
+}
+
+const note = (...children) => element("li", { className: "anvil-note" }, ...children);
+const button = (label, onclick) => element("button", { type: "button", className: "ui tiny basic button", onclick }, label);
+
+function failure() {
+	const node = note(text.failed, button(text.retry, () => location.reload()));
+	node.role = "alert";
+	return node;
+}
+
+function label({ name, color }) {
+	const node = element("span", { className: "ui label" }, name);
+	node.style.backgroundColor = `#${color}`;
+	return node;
+}
+
+function ago(date) {
+	const node = document.createElement("relative-time");
+	node.setAttribute("datetime", date);
+	node.setAttribute("prefix", "");
+	node.setAttribute("tense", "past");
+	return node;
+}
+
+const pathOf = (item) => new URL(item.html_url).pathname;
+const states = new Map();
+
+function markStates() {
+	for (const row of list.querySelectorAll("[data-path]:not(:has(.anvil-verdict))")) {
+		const name = states.get(row.dataset.path);
+		if (name) row.querySelector("div > div > span").after(element("span", { className: `anvil-verdict is-${name}` }, icon(name), text.states[name]));
+	}
+}
+
+function work(item) {
+	const pull = item.pull_request;
+	const kind = !pull ? "issue" : pull.draft ? "draft" : "pull";
+	const about = element("div", {}, element("span", {}, `${item.repository.name} #${item.number}`));
+	if (pull?.draft) about.append(element("span", {}, draft));
+	about.append(...item.labels.map(label));
+	const side = element("div", {});
+	if (item.comments) side.append(element("span", { title: text.comments(item.comments) }, icon("comments"), String(item.comments)));
+	side.append(ago(item.updated_at));
+	const row = element("li", {}, icon(kind), element("div", {}, element("a", { href: item.html_url }, item.title), about), side);
+	if (pull) row.dataset.path = pathOf(item);
+	return row;
+}
+
+const size = 5;
+const list = root.querySelector("#anvil-work ul");
+const pager = root.querySelector("#anvil-work nav");
+const [back, forward] = pager.querySelectorAll("button");
+const tabs = [...root.querySelectorAll(".anvil-tabs button")].map((button) => ({ ...button.dataset, button, page: 1, known: {}, waiting: "waiting" in button.dataset }));
+let chosen;
+let shown;
+
+const find = ({ query, page }) => load(`/issues/search?state=open&sort=recentupdate&limit=${size}&page=${page}&${query}${scope}`);
+const current = () => chosen ?? tabs.find(({ result }) => result?.total !== 0) ?? tabs[0];
+
+const perPage = 20;
+const lists = {};
+
+async function readStates(url) {
+	const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+	if (!response.ok) return [];
+	const found = new DOMParser().parseFromString(await response.text(), "text/html");
+	return [...found.querySelectorAll("#issue-list > .flex-item")].map((row) => {
+		const has = (name) => row.querySelector(`.${name}`);
+		const path = row.querySelector('a[href*="/pulls/"]').getAttribute("href");
+		states.set(path, has("conflicting") ? "conflict" : has("rejects") ? "rejected" : has("approvals") && !has("waiting") ? "approved" : "");
+		return path;
+	});
+}
+const listed = (from, kind, page) => (lists[`${from} ${kind} ${page}`] ??= readStates(`${from}/pulls?type=${kind}&state=open&sort=recentupdate&page=${page}`));
+const isStuck = (path) => ["conflict", "rejected"].includes(states.get(path));
+
+async function learn({ list: kind, page: shownPage, button, stuck, result: { items } }) {
+	const paths = items.filter((item) => item.pull_request).map(pathOf);
+	const seek = async (from, wanted) => {
+		for (let page = 1; page <= Math.ceil((shownPage * size) / perPage) && wanted.some((path) => !states.has(path)); page++) await listed(from, kind, page);
+	};
+	await seek(base, paths);
+	const repositories = Map.groupBy(paths.filter((path) => !states.has(path)), (path) => path.replace(/\/pulls\/\d+$/, ""));
+	await Promise.all([...repositories].map(([from, wanted]) => seek(from, wanted)));
+	markStates();
+	if (stuck === undefined) return;
+	const mine = (await listed(base, kind, 1)).filter((path) => path.startsWith(`${base}/${owner}`));
+	button.toggleAttribute("data-waiting", [...mine, ...paths].some(isStuck));
+}
+const know = (tab) => (tab.known[tab.page] ??= learn(tab).catch(() => {}));
+
+function show() {
+	shown = current();
+	const { result, empty, page } = shown;
+	for (const tab of tabs) tab.button.setAttribute("aria-pressed", String(tab === shown));
+	list.classList.toggle("is-loading", result === undefined);
+	pager.hidden = !(result?.total > size);
+	if (!result) return list.replaceChildren(...(result === null ? [failure()] : []));
+	list.replaceChildren(...result.items.map(work));
+	markStates();
+	if (!result.total) list.append(note(empty));
+	else know(shown);
+	if (pager.hidden) return;
+	const first = (page - 1) * size;
+	const last = first + result.items.length;
+	pager.querySelector("span").textContent = text.range(first + 1, last, result.total);
+	const turned = pager.contains(document.activeElement);
+	back.disabled = page === 1;
+	forward.disabled = last >= result.total;
+	if (turned && document.activeElement !== back && document.activeElement !== forward) (forward.disabled ? back : forward).focus();
+}
+
+async function fill(tab) {
+	const { page } = tab;
+	const result = await find(tab).catch(() => null);
+	if (page !== tab.page) return;
+	if (page > 1 && result?.items.length === 0) {
+		tab.page = 1;
+		return fill(tab);
+	}
+	tab.result = result;
+	tab.button.querySelector("span").textContent = result?.total ?? "";
+	if (tab.waiting) tab.button.toggleAttribute("data-waiting", result?.total > 0);
+	if (tab.stuck !== undefined && result?.total) know(tab);
+	if (tab === shown || current() !== shown) show();
+}
+
+pager.addEventListener("click", ({ target }) => {
+	const step = target.closest("button");
+	if (!step) return;
+	chosen = shown;
+	shown.page = Math.max(1, Math.min(shown.page + Number(step.value), Math.ceil(shown.result.total / size)));
+	list.style.minHeight = `${list.offsetHeight}px`;
+	fill(shown);
+});
+for (const tab of tabs) tab.button.addEventListener("click", () => {
+	chosen = tab;
+	list.style.minHeight = "";
+	show();
+});
+show();
+for (const tab of tabs) fill(tab);
+
+const due = root.querySelector(".anvil-due");
+
+function milestone({ id, title, repository, day, open_issues: left, closed_issues: closed }) {
+	const today = new Date();
+	const days = (Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) - Date.parse(day)) / 864e5;
+	const date = day && new Intl.DateTimeFormat(lang, { day: "numeric", month: "short", timeZone: "UTC", ...(days < -300 && { year: "numeric" }) }).format(Date.parse(day));
+	const done = Math.floor((100 * closed) / (left + closed));
+	return element("li", {},
+		element("div", {}, element("a", { href: `${base}/${repository.full_name}/milestone/${id}` }, title), element("span", {}, repository.name)),
+		element("div", {}, element("progress", { max: 100, value: done, ariaHidden: "true" }), element("span", {}, text.progress(done, left))),
+		element("span", { className: days > 0 ? "text red" : "" }, !day ? "" : days > 0 ? text.late(days) : days === 0 ? text.today : text.due(date)));
+}
+
+async function findMilestones() {
+	const queries = ["assigned=true", "created=true", "type=pulls&review_requested=true"];
+	const found = await Promise.all(queries.map((query) => load(`/issues/search?state=open&sort=recentupdate&limit=50&${query}${scope}`).then(({ items }) => items, () => [])));
+	const open = found.flat().filter((item) => item.milestone?.state === "open");
+	const byId = new Map(open.map(({ milestone: { due_on: date, ...rest }, repository }) => [rest.id, { ...rest, repository, day: date && !date.startsWith("9999") ? date.slice(0, 10) : undefined }]));
+	const rows = [...byId.values()].sort((a, b) => (a.day ?? "9999").localeCompare(b.day ?? "9999"));
+	due.querySelector("ul").replaceChildren(...rows.map(milestone));
+	due.querySelector("button").hidden = rows.length <= 3;
+	due.hidden = !rows.length;
+}
+findMilestones();
+
+for (const button of root.querySelectorAll(".anvil-more-of")) button.addEventListener("click", () => {
+	const section = button.closest("section");
+	const next = [...section.querySelectorAll("li, #activity-feed > .flex-item")].find((entry) => !entry.checkVisibility());
+	section.classList.remove("anvil-folded");
+	button.remove();
+	next?.querySelector("a").focus();
+});
+
+const [starList, repoList] = root.querySelectorAll("#anvil-repos ul");
+const search = root.querySelector("#anvil-repos input");
+
+const shortName = (path) => path.slice(path.indexOf("/") + 1);
+
+function repository({ repository: repo, latest_commit_status: status }, index, all) {
+	const name = shortName(repo.full_name);
+	const unique = all.filter(({ repository: other }) => shortName(other.full_name) === name).length === 1;
+	const link = element("a", { href: base + repo.link, title: repo.full_name }, unique ? name : repo.full_name);
+	const result = text.builds[status?.State];
+	const build = result ? Object.assign(icon(status.State), { role: "img", ariaLabel: result, title: result }) : "";
+	return element("li", {}, window.anvilTile(repo.full_name), link, build);
+}
+
+async function findRepositories() {
+	const query = search.value.trim();
+	const find = async (filter) => (await load(`/repo/search?sort=updated&order=desc&limit=8&${filter}`)).items.data;
+	const found = await Promise.all([stars && !query ? find(`starredBy=${stars}&${scope && repos}`) : [], find(`${repos}&q=${encodeURIComponent(query)}`)]).catch(() => null);
+	if (query !== search.value.trim()) return;
+	const [starred, updated] = found ?? [[], []];
+	const others = updated.filter(({ repository: { id } }) => !starred.some(({ repository: other }) => other.id === id)).slice(0, query ? 8 : Math.max(3, 8 - starred.length));
+	const rows = [...starred, ...others].map(repository);
+	starList.replaceChildren(...rows.slice(0, starred.length));
+	repoList.replaceChildren(...rows.slice(starred.length));
+	for (const list of [starList, repoList]) list.previousElementSibling.hidden = Boolean(query) || !list.childElementCount;
+	if (!found) repoList.append(failure());
+	else if (!rows.length) repoList.append(note(query ? text.noMatch : text.noRepos));
+}
+
+let typing;
+search.addEventListener("input", () => {
+	clearTimeout(typing);
+	typing = setTimeout(findRepositories, 200);
+});
+findRepositories();
+
+const { lang } = document.documentElement;
+const relative = new Intl.RelativeTimeFormat(lang, { numeric: "auto" });
+const calendar = new Intl.DateTimeFormat(lang, { day: "numeric", month: "long" });
+const clock = new Intl.DateTimeFormat(lang, { timeStyle: "short", hourCycle: "h23" });
+const full = new Intl.DateTimeFormat(lang, { dateStyle: "long", timeStyle: "short" });
+const midnight = (date) => new Date(date).setHours(0, 0, 0, 0);
+let previous;
+for (const item of root.querySelectorAll("#activity-feed > .flex-item")) {
+	const time = item.querySelector("relative-time");
+	if (!time) continue;
+	const date = new Date(time.getAttribute("datetime"));
+	const days = Math.round((midnight(Date.now()) - midnight(date)) / 864e5);
+	if (days !== previous) item.before(element("h3", {}, days < 2 ? relative.format(-days, "day") : calendar.format(date)));
+	previous = days;
+	time.replaceWith(element("time", { dateTime: date.toISOString(), title: full.format(date) }, clock.format(date)));
+	const repo = item.querySelector(".flex-item-main > div:first-child a:last-of-type");
+	if (repo) Object.assign(repo, { title: repo.textContent.trim(), textContent: shortName(repo.textContent.trim()) });
+}
+</script>
+{{else}}
+<div role="main" aria-label="{{.Title}}" class="page-content dashboard feeds">
+	{{template "user/dashboard/navbar" .}}
+	<div class="ui container flex-container">
+		<div class="flex-container-main">
+			{{template "base/alert" .}}
+			{{template "user/heatmap" .}}
+			{{if .Feeds}}
+				{{template "user/dashboard/feeds" .}}
+			{{else}}
+				{{template "user/dashboard/guide" .}}
+			{{end}}
+		</div>
+		{{template "user/dashboard/repolist" .}}
+	</div>
+</div>
+{{end}}
+{{template "base/footer" .}}

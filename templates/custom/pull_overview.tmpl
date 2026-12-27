@@ -1,0 +1,130 @@
+{{$pt := StringUtils.HasPrefix ctx.Locale.Lang "pt"}}
+{{$pull := .Issue.PullRequest}}
+{{$config := (.Repository.MustGetUnit $.Context $.UnitTypePullRequests).PullRequestsConfig}}
+{{$mergesUnsigned := or $config.AllowManualMerge (and $config.AllowFastForwardOnly (eq $pull.CommitsBehind 0))}}
+{{$state := "good|check|Ready to merge|Pronto para o merge"}}
+{{if $pull.HasMerged}}{{$state = "done|git-merge|Merged|Merge feito"}}
+{{else if .Issue.IsClosed}}{{$state = "off|git-pull-request-closed|Closed|Fechado"}}
+{{else if .IsPullFilesConflicted}}{{$state = "bad|alert|Conflicts to resolve|Conflitos a resolver"}}
+{{else if .IsPullRequestBroken}}{{$state = "bad|x|Cannot be merged|Não pode receber merge"}}
+{{else if .IsPullWorkInProgress}}{{$state = "off|git-pull-request-draft|Draft|Rascunho"}}
+{{else if $pull.IsChecking}}{{$state = "wait|clock|Looking for conflicts|Procurando conflitos"}}
+{{else if $pull.IsAncestor}}{{$state = "off|dash|Nothing to merge|Nada para o merge"}}
+{{else if .IsBlockedByApprovals}}{{$state = "wait|clock|Approval required|Falta aprovação"}}
+{{else if .IsBlockedByRejection}}{{$state = "bad|x|Changes requested|Mudanças pedidas"}}
+{{else if .IsBlockedByOfficialReviewRequests}}{{$state = "wait|clock|Review required|Falta revisão"}}
+{{else if .IsBlockedByOutdatedBranch}}{{$state = "wait|clock|Branch out of date|Branch desatualizada"}}
+{{else if .IsBlockedByChangedProtectedFiles}}{{$state = "bad|x|Protected files changed|Arquivos protegidos alterados"}}
+{{else if and .EnableStatusCheck (or .RequiredStatusCheckState.IsError .RequiredStatusCheckState.IsFailure)}}{{$state = "bad|x|Required checks failed|Verificações obrigatórias falharam"}}
+{{else if and .EnableStatusCheck (not .RequiredStatusCheckState.IsSuccess)}}{{$state = "wait|clock|Waiting for checks|Aguardando verificações"}}
+{{else if and .AllowMerge .RequireSigned (not .WillSign) (not $mergesUnsigned)}}{{$state = "bad|x|Signature required|Falta assinatura"}}
+{{else if not (or $pull.CanAutoMerge $pull.IsEmpty)}}{{$state = "bad|alert|Conflicts to resolve|Conflitos a resolver"}}
+{{end}}
+{{$state = StringUtils.Split $state "|"}}
+{{$title := index $state 2}}
+{{if $pt}}{{$title = index $state 3}}{{end}}
+
+{{$passed := 0}}{{$failed := 0}}{{$running := 0}}
+{{range .LatestCommitStatuses}}
+	{{if or (eq .State "failure") (eq .State "error")}}{{$failed = Eval $failed "+" 1}}
+	{{else if eq .State "pending"}}{{$running = Eval $running "+" 1}}
+	{{else}}{{$passed = Eval $passed "+" 1}}{{end}}
+{{end}}
+{{range .MissingRequiredChecks}}{{$running = Eval $running "+" 1}}{{end}}
+
+{{$approved := 0}}{{$rejected := 0}}{{$asked := 0}}
+{{range .PullReviewers}}
+	{{if eq .Review.Type 1}}{{$approved = Eval $approved "+" 1}}{{else if eq .Review.Type 3}}{{$rejected = Eval $rejected "+" 1}}{{else}}{{$asked = Eval $asked "+" 1}}{{end}}
+{{end}}
+{{range .OriginalReviews}}
+	{{if eq .Type 1}}{{$approved = Eval $approved "+" 1}}{{else if eq .Type 3}}{{$rejected = Eval $rejected "+" 1}}{{else}}{{$asked = Eval $asked "+" 1}}{{end}}
+{{end}}
+{{$wanted := Eval $approved "+" $asked}}
+{{if .ProtectedBranch}}{{if .ProtectedBranch.RequiredApprovals}}
+	{{$approved = .GrantedApprovals}}
+	{{$wanted = .ProtectedBranch.RequiredApprovals}}
+	{{$asked = 0}}{{if gt $wanted $approved}}{{$asked = Eval $wanted "-" $approved}}{{end}}
+{{end}}{{end}}
+
+<div class="anvil-pull-bar" inert>
+	<div>
+		<span class="anvil-state {{index $state 0}}">{{svg (printf "octicon-%s" (index $state 1)) 14}}</span>
+		<b>{{.Issue.Title}} <span>#{{.Issue.Index}}</span></b>
+		<a href="#anvil-overview">{{$title}}</a>
+	</div>
+</div>
+<section class="anvil-overview" id="anvil-overview" aria-label="{{if $pt}}Situação do merge{{else}}Merge status{{end}}">
+	<span class="anvil-state {{index $state 0}}">{{svg (printf "octicon-%s" (index $state 1)) 18}}</span>
+	{{if or (not .Issue.IsClosed) (and $pull.HasMerged (not .IsPullBranchDeletable))}}<h2>{{$title}}</h2>{{end}}
+	{{template "repo/issue/view_content/pull" .}}
+	<div class="anvil-signals">
+		{{if .LatestCommitStatus}}
+		<button type="button" aria-controls="anvil-checks" aria-expanded="{{if $failed}}true{{else}}false{{end}}">
+			<b>{{if $pt}}Verificações{{else}}Checks{{end}}</b>
+			<span>{{if $failed}}{{$failed}} {{if not $pt}}failed{{else if eq $failed 1}}falhou{{else}}falharam{{end}}{{else if $running}}{{$running}} {{if $pt}}em andamento{{else}}running{{end}}{{else}}{{$passed}} {{if not $pt}}passed{{else if eq $passed 1}}passou{{else}}passaram{{end}}{{end}}</span>
+			{{svg "octicon-chevron-down"}}
+			<span class="anvil-bar" aria-hidden="true">{{if $passed}}<i class="good" style="flex-grow: {{$passed}}"></i>{{end}}{{if $failed}}<i class="bad" style="flex-grow: {{$failed}}"></i>{{end}}{{if $running}}<i class="wait" style="flex-grow: {{$running}}"></i>{{end}}</span>
+		</button>
+		{{else}}
+		<div><b>{{if $pt}}Verificações{{else}}Checks{{end}}</b> <span>{{if $pt}}Nenhuma{{else}}None{{end}}</span><span class="anvil-bar"></span></div>
+		{{end}}
+		<a href="#anvil-comments"><b>{{if $pt}}Comentários{{else}}Comments{{end}}</b> <span></span>{{svg "octicon-arrow-down"}}<span class="anvil-bar" aria-hidden="true"><i class="good"></i><i class="wait"></i></span></a>
+		<div>
+			<b>{{if $pt}}Aprovações{{else}}Approvals{{end}}</b>
+			<span>{{if $rejected}}{{if $pt}}Mudanças pedidas{{else}}Changes requested{{end}}{{else if $wanted}}{{$approved}} {{if $pt}}de{{else}}of{{end}} {{$wanted}}{{else}}{{if $pt}}Nenhuma{{else}}None{{end}}{{end}}</span>
+			<span class="anvil-bar" aria-hidden="true">{{if $approved}}<i class="good" style="flex-grow: {{$approved}}"></i>{{end}}{{if $rejected}}<i class="bad" style="flex-grow: {{$rejected}}"></i>{{end}}{{if $asked}}<i style="flex-grow: {{$asked}}"></i>{{end}}</span>
+		</div>
+	</div>
+	{{if .LatestCommitStatus}}
+	<div id="anvil-checks"{{if not $failed}} hidden{{end}}>
+		{{template "repo/pulls/status" (dict "CommitStatus" .LatestCommitStatus "CommitStatuses" .LatestCommitStatuses "MissingRequiredChecks" .MissingRequiredChecks "ShowHideChecks" false "is_context_required" .is_context_required)}}
+	</div>
+	{{end}}
+</section>
+<script type="module">
+	const text = {{if $pt}}{none: 'Nenhum', resolved: 'Tudo resolvido', open: 'em aberto', nothing: 'Nada para mostrar.'}{{else}}{none: 'None', resolved: 'All resolved', open: 'unresolved', nothing: 'Nothing to show.'}{{end}};
+	const overview = document.getElementById('anvil-overview');
+	const comments = document.getElementById('anvil-comments');
+	const checks = overview.querySelector('[aria-controls="anvil-checks"]');
+	const cell = overview.querySelector('[href="#anvil-comments"]');
+	const [solved, waiting] = cell.querySelectorAll('i');
+	const filters = [...comments.querySelectorAll('button')];
+	const isOpen = (thread) => !thread.querySelector('.ui.grey.text > .octicon-check');
+	const threads = (node) => [...node.querySelectorAll('.conversation-holder')];
+	const items = () => [...comments.parentElement.querySelectorAll(':scope > .anvil-comments ~ :is(.timeline-item, .timeline-item-group):not(.form)')];
+	const mine = (node) => [...node.querySelectorAll('.comment-header-left .author, .timeline-item-group > .event .author')].some((author) => author.getAttribute('href') === comments.dataset.me);
+
+	const count = () => {
+		const all = items().flatMap(threads);
+		const left = all.filter(isOpen).length;
+		cell.querySelector('span').textContent = !all.length ? text.none : left ? `${left} ${text.open}` : text.resolved;
+		solved.style.flexGrow = all.length - left;
+		waiting.style.flexGrow = left;
+		solved.hidden = all.length === left;
+		waiting.hidden = !left;
+		filters[1].querySelector('span').textContent = left || '';
+	};
+	const show = (filter) => {
+		for (const other of filters) other.ariaPressed = other === filter;
+		const wanted = {all: () => true, unresolved: (item) => threads(item).some(isOpen), mine}[filter.value];
+		for (const item of items()) {
+			item.classList.toggle('anvil-hidden', !wanted(item));
+			for (const thread of threads(item)) thread.classList.toggle('anvil-hidden', filter.value === 'unresolved' && !isOpen(thread));
+		}
+		comments.querySelector('[role="status"]').textContent = items().some(wanted) ? '' : text.nothing;
+	};
+
+	for (const filter of filters) filter.addEventListener('click', () => show(filter));
+	cell.addEventListener('click', () => show(filters[filters[1].querySelector('span').textContent ? 1 : 0]));
+	checks?.addEventListener('click', () => {
+		const list = document.getElementById('anvil-checks');
+		list.hidden = !list.hidden;
+		checks.ariaExpanded = !list.hidden;
+	});
+	const changes = new MutationObserver(count);
+	for (const item of items()) if (threads(item).length) changes.observe(item, {childList: true, subtree: true});
+	new IntersectionObserver(([{isIntersecting, boundingClientRect}]) => {
+		document.querySelector('.anvil-pull-bar').inert = isIntersecting || boundingClientRect.top > 0;
+	}).observe(overview);
+	count();
+</script>

@@ -1,0 +1,3 @@
+{{$link := .Link}}
+{{with .NumOpenIssues ctx}}<a class="flex-text-inline" href="{{$link}}/issues" title="{{ctx.Locale.Tr "repo.issues"}}" aria-label="{{ctx.Locale.Tr "repo.issues"}}: {{.}}">{{svg "octicon-issue-opened"}}{{CountFmt .}}</a>{{end}}
+{{with .NumOpenPulls ctx}}<a class="flex-text-inline" href="{{$link}}/pulls" title="{{ctx.Locale.Tr "repo.pulls"}}" aria-label="{{ctx.Locale.Tr "repo.pulls"}}: {{.}}">{{svg "octicon-git-pull-request"}}{{CountFmt .}}</a>{{end}}
