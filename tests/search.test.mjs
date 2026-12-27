@@ -153,3 +153,16 @@ test("code and commits are still searched with Enter", async () => {
   await page.waitForTimeout(800);
   assert.equal(page.url(), `${URL}/acme/payroll-api/commits/branch/main`);
 });
+
+test("an address with two slashes never searches another site", async () => {
+  const page = await open("//acme/-/projects", { user: "marina" });
+  let asked = false;
+  await page.route("http://acme/**", (route) => {
+    asked = true;
+    return route.fulfill({ headers: { "access-control-allow-origin": "*" }, contentType: "text/html", body: "" });
+  });
+  await box(page).fill("zzzz");
+  await page.waitForURL((url) => url.searchParams.get("q") === "zzzz", { timeout: 3000 }).catch(() => {});
+  assert.equal(asked, false);
+  assert.deepEqual(await rows(page), []);
+});

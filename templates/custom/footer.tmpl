@@ -359,7 +359,8 @@
 				syncSelection();
 			};
 			const find = async () => {
-				const url = new URL(location.pathname, location.origin);
+				const url = new URL(location.href);
+				url.hash = '';
 				url.search = new URLSearchParams(new FormData(box.form));
 				asked?.abort();
 				asked = new AbortController();
@@ -368,7 +369,7 @@
 				message.textContent = '';
 				message.classList.remove('failed');
 				try {
-					const response = await fetch(url, {signal: AbortSignal.any([signal, AbortSignal.timeout(10000)])});
+					const response = await fetch(url, {mode: 'same-origin', signal: AbortSignal.any([signal, AbortSignal.timeout(10000)])});
 					if (!response.ok || response.redirected) throw new Error(`${url}: ${response.status}`);
 					const page = new DOMParser().parseFromString(await response.text(), 'text/html');
 					removeButton ??= listOf(document).querySelector('.delete-button');
