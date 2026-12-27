@@ -77,6 +77,10 @@
 		const text = {
 			failed: (names) => `Did not load: ${names}. Check the connection and try again.`,
 			noMatch: 'Nothing found. Issues and pull requests only match whole words.',
+			wholeWords: 'Issues and pull requests only match whole words.',
+			shown: (count) => `${count} shown`,
+			checks: 'Checks',
+			notLoaded: 'Did not load. Press Enter to try again.',
 			all: (name) => `See all in ${name}`,
 			people: 'People',
 			code: 'Code',
@@ -220,38 +224,47 @@
 			title.append(document.getElementById('anvil-switch').content);
 			title.querySelector('.anvil-switch').addEventListener('click', open);
 		}
-		for (const link of document.querySelectorAll(':is(.explore, .profile, .notification, .teams) .flex-item-title a.name:last-of-type')) {
-			const name = link.pathname.slice(base.length + 1);
-			const leading = link.closest('.flex-item').querySelector('.flex-item-leading');
-			if (name.split('/').length === 2) leading.replaceChildren(window.anvilTile(name, leading.querySelector('img')?.getAttribute('src') ?? ''));
-		}
-		if (matchMedia('(min-width: 768px)').matches) {
-			const DAY = 864e5;
-			const WEEK = 7 * DAY;
-			const shelf = `anvil-activity-${sidebar.dataset.user}`;
-			const known = JSON.parse(localStorage.getItem(shelf) ?? '{}');
-			const ask = async (name, wait = 300) => {
-				const response = await fetch(`${base}/${name}/activity/recent-commits/data`);
-				if (response.status === 202 && wait < 40000) {
-					await new Promise((done) => setTimeout(done, wait));
-					return ask(name, wait * 2);
-				}
-				if (response.status === 404) return [];
-				if (response.status !== 200) return null;
-				return Object.values(await response.json()).filter(({week, commits}) => commits && Date.now() - week < 52 * WEEK).map(({week, commits}) => [week, commits]);
-			};
-			const plot = (place, weeks) => {
-				const counts = Array(52).fill(0);
-				for (const [week, commits] of weeks) counts[51 - Math.floor((Date.now() - week) / WEEK)] += commits;
-				const total = counts.reduce((sum, commits) => sum + commits, 0);
-				if (!total) return;
-				const most = Math.max(10, ...counts);
-				const points = counts.map((commits, week) => `${week * 3 + 1},${(29 - commits / most * 27).toFixed(1)}`).join(' ');
-				place.title = `${total} commit${total === 1 ? '' : 's'} in the last year`;
-				place.setAttribute('aria-label', place.title);
-				place.innerHTML = `<svg viewBox="0 0 155 30" aria-hidden="true"><polyline points="${points}"/></svg>`;
-			};
-			const waiting = [];
+		const drawPictures = () => {
+			for (const link of document.querySelectorAll(':is(.explore, .profile, .notification, .teams) .flex-item-title a.name:last-of-type')) {
+				const name = link.pathname.slice(base.length + 1);
+				const leading = link.closest('.flex-item').querySelector('.flex-item-leading');
+				if (name.split('/').length === 2) leading.replaceChildren(window.anvilTile(name, leading.querySelector('img')?.getAttribute('src') ?? ''));
+			}
+		};
+		const drawRepositories = () => {
+			for (const link of document.querySelectorAll('nav.anvil-repos a[title]')) link.prepend(window.anvilTile(link.title, link.dataset.avatar));
+		};
+		const DAY = 864e5;
+		const WEEK = 7 * DAY;
+		const shelf = `anvil-activity-${sidebar.dataset.user}`;
+		const known = JSON.parse(localStorage.getItem(shelf) ?? '{}');
+		const ask = async (name, wait = 300) => {
+			const response = await fetch(`${base}/${name}/activity/recent-commits/data`);
+			if (response.status === 202 && wait < 40000) {
+				await new Promise((done) => setTimeout(done, wait));
+				return ask(name, wait * 2);
+			}
+			if (response.status === 404) return [];
+			if (response.status !== 200) return null;
+			return Object.values(await response.json()).filter(({week, commits}) => commits && Date.now() - week < 52 * WEEK).map(({week, commits}) => [week, commits]);
+		};
+		const plot = (place, weeks) => {
+			const counts = Array(52).fill(0);
+			for (const [week, commits] of weeks) counts[51 - Math.floor((Date.now() - week) / WEEK)] += commits;
+			const total = counts.reduce((sum, commits) => sum + commits, 0);
+			if (!total) return;
+			const most = Math.max(10, ...counts);
+			const points = counts.map((commits, week) => `${week * 3 + 1},${(29 - commits / most * 27).toFixed(1)}`).join(' ');
+			place.title = `${total} commit${total === 1 ? '' : 's'} in the last year`;
+			place.setAttribute('aria-label', place.title);
+			place.innerHTML = `<svg viewBox="0 0 155 30" aria-hidden="true"><polyline points="${points}"/></svg>`;
+		};
+		const wide = matchMedia('(min-width: 768px)');
+		let waiting = [];
+		let workers = 0;
+		const drawActivity = () => {
+			waiting = [];
+			if (!wide.matches) return;
 			for (const time of document.querySelectorAll(':is(.explore, .profile) .flex-item-main:has(a.name) > .flex-item-body:last-child relative-time')) {
 				const row = time.closest('.flex-item');
 				const name = [...row.querySelectorAll('a.name')].at(-1).pathname.slice(base.length + 1);
@@ -263,18 +276,126 @@
 				if (last) plot(place, last.weeks);
 				if (!last || (last.updated !== updated && Date.now() - last.asked > DAY)) waiting.push({name, place, updated});
 			}
-			const work = async () => {
-				for (let next = waiting.shift(); next; next = waiting.shift()) {
-					const weeks = await ask(next.name).catch(() => null);
-					if (!weeks) continue;
-					known[next.name] = {updated: next.updated, asked: Date.now(), weeks};
-					localStorage.setItem(shelf, JSON.stringify(known));
-					plot(next.place, weeks);
+		};
+		const work = async () => {
+			for (let next = waiting.shift(); next; next = waiting.shift()) {
+				const weeks = await ask(next.name).catch(() => null);
+				if (!weeks) continue;
+				known[next.name] = {updated: next.updated, asked: Date.now(), weeks};
+				localStorage.setItem(shelf, JSON.stringify(known));
+				plot(next.place, weeks);
+			}
+		};
+		const askWaiting = async () => {
+			if (workers === 2 || !waiting.length) return;
+			workers += 1;
+			askWaiting();
+			await work();
+			workers -= 1;
+		};
+		drawPictures();
+		drawRepositories();
+		drawActivity();
+		window.addEventListener('load', askWaiting);
+
+		const LISTS = '.packages form ~ div, .flex-list, .milestone-list';
+		const COUNTS = ['.switch', '.anvil-tabs', '.anvil-repos'];
+		const boxOf = (page) => page.querySelector('[role="main"] form:not([action], [method="post"]) input[type="search"][name="q"]');
+		const listOf = (page) => [...page.querySelectorAll(`[role="main"] :is(${LISTS})`)].find((node) => boxOf(page).compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+		const box = boxOf(document);
+		if (box && listOf(document)) {
+			const message = element('p', {className: 'anvil-typed'});
+			message.setAttribute('role', 'status');
+			box.form.append(message);
+			let removeButton;
+			let asked;
+			let timer;
+			const syncSelection = () => {
+				const all = document.querySelector('.issue-checkbox-all');
+				if (!all) return;
+				const boxes = [...document.querySelectorAll('.issue-checkbox')];
+				const chosen = boxes.filter(({checked}) => checked).length;
+				all.checked = chosen > 0 && chosen === boxes.length;
+				all.indeterminate = chosen > 0 && chosen < boxes.length;
+				const bars = {'issue-filters': !chosen, 'issue-actions': chosen > 0};
+				for (const [id, shown] of Object.entries(bars)) {
+					const bar = document.getElementById(id);
+					bar.classList.toggle('tw-hidden', !shown);
+					if (shown) bar.querySelector('.issue-list-toolbar-left').prepend(all);
 				}
 			};
-			window.addEventListener('load', () => {
-				work();
-				work();
+			const revive = (list) => {
+				for (const button of list.querySelectorAll('.delete-button')) {
+					const [copy] = window.jQuery(removeButton).clone(true).removeData();
+					for (const {name, value} of button.attributes) copy.setAttribute(name, value);
+					copy.replaceChildren(...button.childNodes);
+					button.replaceWith(copy);
+				}
+				for (const checks of list.querySelectorAll('[data-tippy="commit-statuses"]')) {
+					const {href} = checks.closest('.flex-item').querySelector('.issue-title');
+					checks.nextElementSibling.remove();
+					checks.replaceWith(element('a', {className: 'anvil-checks', href, ariaLabel: text.checks}, ...checks.childNodes));
+				}
+			};
+			const show = (page) => {
+				const list = listOf(document);
+				const fresh = document.adoptNode(listOf(page));
+				const links = (root) => [...root.querySelectorAll('[role="main"] a[href*="q="]')].filter((link) => !link.closest(`${LISTS}, ${COUNTS}`));
+				const freshLinks = links(page);
+				for (const [index, link] of links(document).entries()) link.href = freshLinks[index].getAttribute('href');
+				const counts = (root) => [...root.querySelectorAll(`[role="main"] :is(${COUNTS})`)];
+				const freshCounts = counts(page);
+				for (const [index, part] of counts(document).entries()) part.replaceChildren(...freshCounts[index].childNodes);
+				drawRepositories();
+				revive(fresh);
+				document.querySelector('[role="main"] .page.buttons')?.remove();
+				list.replaceWith(fresh);
+				const pages = page.querySelector('[role="main"] .page.buttons');
+				if (pages) fresh.after(pages);
+				if (box.value.trim() && fresh.id === 'issue-list' && !fresh.querySelector('.flex-item')) fresh.querySelector('p').textContent = text.wholeWords;
+				drawPictures();
+				drawActivity();
+				askWaiting();
+				syncSelection();
+			};
+			const find = async () => {
+				const url = new URL(location.pathname, location.origin);
+				url.search = new URLSearchParams(new FormData(box.form));
+				asked?.abort();
+				asked = new AbortController();
+				const {signal} = asked;
+				listOf(document).ariaBusy = 'true';
+				message.textContent = '';
+				message.classList.remove('failed');
+				try {
+					const response = await fetch(url, {signal: AbortSignal.any([signal, AbortSignal.timeout(10000)])});
+					if (!response.ok || response.redirected) throw new Error(`${url}: ${response.status}`);
+					const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+					removeButton ??= listOf(document).querySelector('.delete-button');
+					if (!removeButton && listOf(page).querySelector('.delete-button')) return location.assign(url);
+					show(page);
+					history.replaceState(history.state, '', url);
+					message.textContent = text.shown(listOf(document).querySelectorAll('.flex-item, .milestone-card').length);
+				} catch {
+					if (signal.aborted) return;
+					message.textContent = text.notLoaded;
+					message.classList.add('failed');
+				}
+				listOf(document).ariaBusy = null;
+			};
+			box.addEventListener('input', (event) => {
+				clearTimeout(timer);
+				if (!event.isComposing) timer = setTimeout(find, 250);
+			});
+			box.addEventListener('compositionend', () => timer = setTimeout(find, 250));
+			box.addEventListener('change', (event) => event.stopPropagation());
+			box.form.addEventListener('submit', () => {
+				clearTimeout(timer);
+				asked?.abort();
+			});
+			document.addEventListener('change', ({target}) => {
+				if (target.matches('.issue-checkbox-all')) for (const other of document.querySelectorAll('.issue-checkbox')) other.checked = target.checked;
+				if (target.matches('.issue-checkbox-all, .issue-checkbox')) syncSelection();
 			});
 		}
 		const change = document.querySelector('form[action$="/settings/avatar"]');
@@ -283,7 +404,6 @@
 			change.classList.add('anvil-avatar');
 			change.prepend(here ? window.anvilTile(here) : element('img', {className: 'anvil-tile', src: shown.src.split('?')[0], alt: ''}));
 		}
-		for (const link of document.querySelectorAll('nav.anvil-repos a[title]')) link.prepend(window.anvilTile(link.title, link.dataset.avatar));
 
 		opener.setAttribute('aria-haspopup', 'dialog');
 		opener.addEventListener('click', (event) => {

@@ -7466,3 +7466,40 @@ fieldset > label:has(> .help):not(:last-child) {
     inset-inline-start: 0;
   }
 }
+form:has(> .anvil-typed) {
+  position: relative;
+}
+.anvil-typed {
+  position: absolute;
+  top: 100%;
+  inset-inline-start: 0;
+  z-index: 2;
+  margin: 4px 0 0;
+
+  &.failed {
+    padding: 6px 12px;
+    border: 1px solid var(--color-error-border);
+    border-radius: 6px;
+    background: var(--color-error-bg);
+    box-shadow: 0 6px 18px var(--color-shadow);
+    color: var(--color-error-text);
+  }
+  &:not(.failed) {
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+[role="main"] :is(.flex-list, .milestone-list, .packages form ~ div) {
+  transition: opacity 0.15s;
+
+  &[aria-busy="true"] {
+    opacity: 0.6;
+    transition-delay: 0.3s;
+  }
+}
+.anvil-checks {
+  display: inline-flex;
+  vertical-align: middle;
+}
