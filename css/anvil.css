@@ -7473,7 +7473,7 @@ form:has(> .anvil-typed) {
   position: absolute;
   top: 100%;
   inset-inline-start: 0;
-  z-index: 2;
+  z-index: 10;
   margin: 4px 0 0;
 
   &.failed {

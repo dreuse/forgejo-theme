@@ -176,3 +176,19 @@ test("an address with two slashes never searches another site", async () => {
   assert.equal(asked, false);
   assert.deepEqual(await rows(page), []);
 });
+
+for (const path of ["/issues?type=your_repositories", "/milestones", "/acme/payroll-api/issues", "/explore/repos"]) {
+  test(`nothing covers the message about a failed search on ${path}`, async () => {
+    const page = await open(path, { user: "marina" });
+    await page.route(/[?&]q=corr/, (route) => route.abort());
+    await box(page).fill("corr");
+    const message = page.getByText("Did not load. Press Enter to try again.");
+    await message.waitFor();
+    const covered = await message.evaluate((node) => {
+      const { left, right, top, bottom } = node.getBoundingClientRect();
+      const points = Array.from({ length: 100 }, (_, index) => [left + 6 + ((right - left - 12) * index) / 100, index % 2 ? top + 5 : bottom - 5]);
+      return points.filter(([x, y]) => document.elementFromPoint(x, y) !== node).length;
+    });
+    assert.equal(covered, 0);
+  });
+}
