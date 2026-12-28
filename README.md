@@ -18,7 +18,7 @@ A light and dark theme for [Forgejo](https://forgejo.org), with its own sidebar,
 | **Actions** | **Run** |
 | [![Latest runs with their duration and status](screenshots/actions.png)](screenshots/actions.png) | [![Failed run opened at the step that failed](screenshots/run.png)](screenshots/run.png) |
 
-Made for Forgejo 17.0.4. It does not work on Gitea. The theme replaces some of Forgejo's page templates, so remove it or update it before you upgrade Forgejo.
+Made for Forgejo 17.0.5. It does not work on Gitea. The theme replaces some of Forgejo's page templates, so remove it or update it before you upgrade Forgejo.
 
 ## Install
 
