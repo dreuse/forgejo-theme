@@ -1,0 +1,7 @@
+{{$page := .}}
+{{$mark := "<!-- github-boards -->"}}
+<script type="application/json" id="anvil-data">{"columns": [{{range .Columns}}{"id": {{.ID}}, "title": {{.Title}}, "color": {{.Color}}, "rows": [{{range index $page.IssuesMap .ID}}
+{{- $fields := ""}}{{if StringUtils.Contains .Content $mark}}{{range StringUtils.Split .Content $mark}}{{$fields = .}}{{end}}{{end -}}
+{{- $tasks := .GetTasks -}}
+[{{.ID}}, {{if and .IsPull .PullRequest}}{{if .IsClosed}}{{if .PullRequest.HasMerged}}"merged"{{else}}"dropped"{{end}}{{else if .PullRequest.IsWorkInProgress ctx}}"draft"{{else}}"pull"{{end}}{{else if .IsClosed}}"closed"{{else}}"open"{{end}}, {{.Link}}, {{.Index}}, {{RenderRefIssueTitle $page.Context .Title}}, [{{range .Labels}}{{.Name}}, {{.Color}}, {{end}}0], [{{with .Milestone}}{{.ID}}, {{.Name}}, {{if .DeadlineString}}{{.DeadlineUnix.FormatDate}}{{else}}""{{end}}, {{end}}0], {{if .DeadlineUnix}}{{.DeadlineUnix.FormatDate}}{{else}}""{{end}}, {{.CreatedUnix.FormatDate}}, {{if $tasks}}{{.GetTasksDone}}{{else}}0{{end}}, {{$tasks}}, [{{range .Assignees}}{{.Name}}, {{.FullName}}, {{.AvatarLinkWithSize ctx 40}}, {{end}}0], [{{range index $page.LinkedPRs .ID}}{{.Link}}, {{.Index}}, {{.Title}}, {{if .PullRequest.HasMerged}}"purple"{{else if .IsClosed}}"red"{{else}}"green"{{end}}, {{end}}0], {{$fields}}, [{{if eq $page.Project.CardType 1}}{{range index $page.issuesAttachmentMap .ID}}{{.DownloadURL}}, {{.Name}}, {{end}}{{end}}0]],
+{{- end}}0]}, {{end}}0]}</script>

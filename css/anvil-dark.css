@@ -70,7 +70,7 @@
   --color-shadow: #00000066;
   --color-secondary-bg: #151b23;
   --color-expand-button: #121d2f;
-  --color-project-column-bg: #151b23;
+  --color-project-column-bg: #0d1117;
   --color-nav-bg: #151b23;
   --color-nav-hover-bg: #1c232d;
   --color-label-text: #bcc4ce;
@@ -152,4 +152,7 @@
   --anvil-passed: #2ea043;
   --anvil-quiet: #3d444d;
   --anvil-error-line: #2d1418;
+  --anvil-tone: clamp(0.76, l, 0.92);
+  --anvil-card: #151b23;
+  --anvil-today: #cf222e;
 }

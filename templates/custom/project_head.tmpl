@@ -1,0 +1,10 @@
+{{if not .Repository}}
+<nav class="anvil-path" aria-label="Path">
+	{{ctx.AvatarUtils.Avatar .ContextUser 22}}<a href="{{.ContextUser.HomeLink}}">{{.ContextUser.DisplayName}}</a><span aria-hidden="true">/</span><a href="{{.ContextUser.HomeLink}}/-/projects">{{ctx.Locale.Tr "user.projects"}}</a><span aria-hidden="true">/</span>
+</nav>
+{{end}}
+<h2 class="tw-mb-0 tw-break-anywhere">{{.Project.Title}}</h2>
+{{if .Project.Description}}
+<button class="anvil-about" type="button" popovertarget="anvil-about">{{index (StringUtils.Split .Project.Description "\n") 0}}</button>
+<div class="markup" id="anvil-about" popover>{{.Project.RenderedContent}}</div>
+{{end}}

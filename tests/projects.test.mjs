@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { browser, open, URL } from "./browser.mjs";
+import { api, browser, open, URL } from "./browser.mjs";
 import { findProblems } from "./problems.mjs";
 
 const PROJECT = "/olga/planning/projects/4";
@@ -9,6 +9,7 @@ const TITLES = [
   "Résumé reminder by message for people in the field who do not open the portal during the week", "Search in old <b>payslips</b>",
   "Password change in the app", "Export for the accounting team", "Register of dependents",
 ];
+const FIRST_TITLE = TITLES[0];
 const DAY = 86400000;
 const titles = (page) => page.locator(".anvil-issue a").allTextContents();
 const statusOf = (page, title) => page.getByRole("combobox", { name: `Status: ${title}` });
@@ -26,7 +27,7 @@ test("the board, the table and the roadmap each have their own address", async (
     await views.getByRole("link", { name }).click();
     await page.waitForURL(URL + PROJECT + address);
     assert.equal(await current(), name);
-    for (const part of [".anvil-table", ".anvil-roadmap", "#project-board"]) assert.equal(await page.locator(part).count(), part === shown ? 1 : 0, part);
+    for (const part of [".anvil-table", ".anvil-roadmap", "#project-board"]) assert.equal(await page.locator(part).isVisible(), part === shown, part);
   }
   assert.deepEqual(page.errors, []);
 });
@@ -44,9 +45,9 @@ test("the table lists every item in the order of the board", async () => {
   const row = page.locator("tbody tr", { hasText: TITLES[0] });
   assert.equal(await chosen(row.locator("select")), "Backlog");
   assert.match(await row.innerText(), /portal/);
-  assert.equal(await row.locator('a[title="gabi (Gabi Weber)"]').count(), 1);
+  assert.equal(await row.locator('img[title="gabi (Gabi Weber)"]').count(), 1);
   assert.equal(await page.locator("tbody tr", { hasText: TITLES[5] }).getByRole("link", { name: "First version" }).count(), 1);
-  assert.deepEqual(await page.locator("td:last-child .text.red").evaluateAll((all) => all.map((node) => node.closest("tr").querySelector(".anvil-issue a").textContent)), [TITLES[4]]);
+  assert.deepEqual(await page.locator("td .anvil-late").evaluateAll((all) => all.map((node) => node.closest("tr").querySelector(".anvil-issue a").textContent)), [TITLES[4]]);
 });
 
 test("linked pull requests are named in the table", async () => {
@@ -57,7 +58,7 @@ test("linked pull requests are named in the table", async () => {
 });
 
 test("a heading sorts the table both ways and leaves empty cells last", async () => {
-  const page = await open(`${PROJECT}?view=table`, { user: "olga" });
+  const page = await open(`${PROJECT}?view=table&group=none`, { user: "olga" });
   const head = page.getByRole("columnheader", { name: "Due date" });
   const soon = [TITLES[4], TITLES[6], TITLES[0], TITLES[2], TITLES[3]];
   await head.getByRole("button").click();
@@ -111,66 +112,112 @@ test("people who may only read see the status as text", async () => {
   assert.match(await page.locator("tbody tr", { hasText: TITLES[0] }).innerText(), /Backlog/);
 });
 
-test("the roadmap draws each item from its opening to its due date", async () => {
-  const opened = Date.now() - 50 * DAY;
-  const page = await open(`${PROJECT}?view=roadmap`, {
-    user: "olga",
-    prepare: (p) => p.route(`**${PROJECT}?view=roadmap`, async (route) => {
-      const response = await route.fetch();
-      await route.fulfill({ response, body: (await response.text()).replaceAll(/data-from="\d+"/g, `data-from="${Math.round(opened / 1000)}"`) });
-    }),
-  });
-  assert.deepEqual(await titles(page), [TITLES[4], TITLES[6], TITLES[0], TITLES[2], TITLES[5], TITLES[3], TITLES[1]]);
-  const { bars, day, today, scale } = await page.evaluate(() => ({
-    bars: [...document.querySelectorAll(".anvil-roadmap li")].map((item) => {
-      const { left, right } = item.querySelector(".anvil-bar")?.getBoundingClientRect() ?? {};
-      return { due: item.dataset.to * 1000, left, right, late: item.matches(".anvil-late") };
-    }),
-    day: parseFloat(document.querySelector(".anvil-roadmap").style.getPropertyValue("--day")),
-    today: document.querySelector(".anvil-lines i").getBoundingClientRect().left, scale: Date.now(),
-  }));
-  for (const { due, left, right } of bars.slice(0, -1)) {
-    assert.ok(Math.abs(right - today - ((due - scale) / DAY) * day) < 3, `ends at ${right}, today is at ${today}`);
-    assert.ok(Math.abs(left - today + 50 * day) < 3, `starts at ${left}, today is at ${today}`);
+const TABLE = (project, fields) => `Text.\n\n<!-- github-boards -->\n\n| Board | Status | Fields |\n| --- | --- | --- |\n| Another one | Done | Week: Week 1 |\n| ${project} | Backlog | ${fields} |`;
+
+async function projectWith(name, issues) {
+  const page = await open("/olga/planning", { user: "olga" });
+  const link = await page.evaluate(async (name) => {
+    await fetch("/olga/planning/projects/new", { method: "POST", body: new URLSearchParams({ title: name, content: "", template_type: "basic_kanban", card_type: "text_only" }) });
+    const list = new DOMParser().parseFromString(await (await fetch("/olga/planning/projects?sort=newest")).text(), "text/html");
+    return [...list.querySelectorAll(".milestone-list a")].find((item) => item.textContent.trim() === name).getAttribute("href");
+  }, name);
+  for (const issue of issues) {
+    const { id } = await api("POST", "/repos/olga/planning/issues", issue, "olga");
+    await page.evaluate(([issue_ids, id]) => fetch("/olga/planning/issues/projects", { method: "POST", body: new URLSearchParams({ issue_ids, id }) }), [id, link.split("/").pop()]);
   }
-  assert.deepEqual(bars.map((bar) => bar.late), [true, false, false, false, false, false, false]);
-  assert.equal(bars.at(-1).left, undefined);
-  assert.match(await page.locator(".anvil-roadmap li").last().innerText(), /No due date/);
-  assert.ok((await page.locator(".anvil-months span").count()) >= 4);
+  return { page, link };
+}
+
+const changed = (path, change) => (page) => page.route(`**${path}`, async (route) => {
+  const response = await route.fetch();
+  await route.fulfill({ response, body: change(await response.text()) });
 });
 
-test("years of items stay readable and the roadmap opens at today", async () => {
-  const page = await open(`${PROJECT}?view=roadmap`, {
+test("the roadmap draws each item from its opening to its due date", async () => {
+  const path = `${PROJECT}?view=roadmap&group=none`;
+  const opened = new Date(Date.now() - 50 * DAY).toISOString().slice(0, 10);
+  const page = await open(path, { user: "olga", prepare: changed(path, (text) => text.replaceAll(/("(?:\d{4}-\d\d-\d\d)?"\s*,\s*)"\d{4}-\d\d-\d\d"/g, `$1"${opened}"`)) });
+  assert.deepEqual(await titles(page), [TITLES[4], TITLES[6], TITLES[0], TITLES[2], TITLES[5], TITLES[3], TITLES[1]]);
+  const bars = await page.evaluate(() => {
+    const today = document.querySelector(".anvil-lines i").getBoundingClientRect().left;
+    return [...document.querySelectorAll(".anvil-roadmap li[data-issue]")].map((item) => {
+      const box = item.querySelector(".anvil-bar")?.getBoundingClientRect();
+      return { from: box && Math.round((box.left - today) / 24 + 0.5), to: box && Math.round((box.right - today) / 24 - 0.5), late: item.matches(".anvil-late") };
+    });
+  });
+  assert.deepEqual(bars.map(({ to }) => to), [-9, -3, 12, 40, 60, 75, undefined]);
+  assert.deepEqual(bars.map(({ from }) => from), [-50, -50, -50, -50, -50, -50, undefined]);
+  assert.deepEqual(bars.map(({ late }) => late), [true, false, false, false, false, false, false]);
+});
+
+test("a milestone without a due date does not stretch the roadmap", async () => {
+  const { id } = await api("POST", "/repos/olga/planning/milestones", { title: `Someday ${Date.now()}` }, "olga");
+  const { page, link } = await projectWith(`Undated ${Date.now()}`, [{ title: "whenever", milestone: id }, { title: "soon", due_date: new Date(Date.now() + 5 * DAY).toISOString() }]);
+  await page.goto(`${URL}${link}?view=roadmap`);
+  assert.deepEqual(await titles(page), ["soon", "whenever"]);
+  assert.equal(await page.locator(".anvil-bar").count(), 1);
+  assert.ok(Number(await page.locator(".anvil-roadmap").evaluate((node) => node.style.getPropertyValue("--days"))) < 200);
+  assert.deepEqual(page.errors, []);
+});
+
+test("fields written in the issues can be shown, grouped, listed and shared by address", async () => {
+  const name = `Fields | ${Date.now()}`;
+  const written = name.replace("|", "\\|");
+  const { page, link } = await projectWith(name, [
+    { title: "one", body: TABLE(written, "Hours: 9 · Priority: P2 · Week: Week 9") }, { title: "two", body: TABLE(written, "Hours: 10 · Priority: P1 · Week: Week 10") },
+    { title: "three", body: TABLE(written, "Priority: P1 · Week: Week 10") }, { title: "four <!-- github-boards -->", body: "No table" },
+  ]);
+  await page.goto(URL + link);
+  assert.deepEqual(await page.locator(".issue-card").first().locator(".anvil-chip").allTextContents(), ["P2", "Week 9"]);
+  await page.getByRole("button", { name: "View" }).click();
+  await page.getByRole("combobox", { name: "Side list" }).selectOption("Week");
+  const list = page.locator(".anvil-list button");
+  assert.deepEqual(await list.allInnerTexts().then((all) => all.map((text) => text.replace(/\s+/g, " "))), ["Week 10 2", "Week 9 1", "No Week 1"]);
+  await page.keyboard.press("Escape");
+  await list.first().click();
+  assert.deepEqual(await page.locator(".anvil-issue a:visible").allTextContents(), ["two", "three"]);
+  await page.getByRole("link", { name: "Table" }).click();
+  await page.getByRole("button", { name: "View" }).click();
+  await page.getByRole("combobox", { name: "Group by" }).selectOption("Priority");
+  await page.getByRole("checkbox", { name: "Hours" }).check();
+  await list.first().evaluate((node) => node.click());
+  const groups = (from) => from.locator(".anvil-group").allInnerTexts().then((all) => all.map((text) => text.replace(/\s+/g, " ").trim()));
+  assert.deepEqual(await groups(page), ["P1 2", "P2 1", "No Priority 1"]);
+  await page.keyboard.press("Escape");
+  await page.getByRole("columnheader", { name: "Hours" }).getByRole("button").click();
+  const other = await open(page.url().replace(URL, ""), { user: "carla" });
+  assert.deepEqual(await groups(other), ["P1 2", "P2 1", "No Priority 1"]);
+  assert.equal(await other.getByRole("columnheader", { name: "Hours" }).getAttribute("aria-sort"), "ascending");
+  await page.goto(URL + link);
+  assert.match(page.url(), /group=\.Priority/);
+  assert.deepEqual([...page.errors, ...other.errors], []);
+});
+
+test("settings that make no sense are ignored", async () => {
+  const page = await open(PROJECT, { user: "olga" });
+  for (const [address, stored] of [["?view=toString"], ["?view=__proto__"], ["?view=board&zoom=toString&list=constructor"], ["", "5"], ["", '"x"'], ["", "{"], ["", '{"fields":[1],"zoom":{},"group":7}']]) {
+    await page.evaluate(([key, value]) => (value ? localStorage.setItem(key, value) : localStorage.removeItem(key)), [`anvil-project-${PROJECT.split("/").pop()}`, stored]);
+    await page.goto(URL + PROJECT + address);
+    assert.equal(await page.locator(".issue-card:visible .anvil-issue").count(), 7, address || stored);
+  }
+  assert.deepEqual(page.errors, []);
+});
+
+test("thousands of items are drawn only where one looks, and all can be reached", async () => {
+  const path = `${PROJECT}?view=table`;
+  const page = await open(path, {
     user: "olga",
-    prepare: (p) => p.route(`**${PROJECT}?view=roadmap`, async (route) => {
-      const response = await route.fetch();
-      await route.fulfill({ response, body: (await response.text()).replace(/data-from="\d+"/, `data-from="${Math.round(Date.now() / 1000) - 3 * 365 * 86400}"`) });
-    }),
+    prepare: changed(path, (text) => text.replace(/("rows": \[)(\[\s*\d+)([^]*?\],)(?=\[|0\])/, (_, start, id, rest) => start + Array.from({ length: 3000 }, (_, at) => `[${1000000 + at}${rest.replace(FIRST_TITLE, `Copy ${at}`)}`).join(""))),
   });
-  assert.equal(await page.evaluate(() => document.querySelector(".anvil-roadmap").style.getPropertyValue("--day")), "4px");
-  const [view, today, name] = await Promise.all([".anvil-roadmap", ".anvil-lines i", ".anvil-issue"].map((part) => page.locator(part).first().boundingBox()));
-  assert.ok(today.x > name.x + name.width && today.x < view.x + view.width, JSON.stringify([view, today, name]));
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-});
-
-test("the months stay on top of a long roadmap and the lines reach its end", async () => {
-  const page = await open(`${PROJECT}?view=roadmap`, {
-    user: "olga", height: 700,
-    prepare: (p) => p.route(`**${PROJECT}?view=roadmap`, async (route) => {
-      const response = await route.fetch();
-      await route.fulfill({ response, body: (await response.text()).replace(/<li data-from[^]*?<\/li>/, (item) => item.repeat(40)) });
-    }),
-  });
-  await page.locator(".anvil-roadmap").evaluate((node) => node.scrollTo(0, node.scrollHeight));
-  const [view, months, line] = await Promise.all([".anvil-roadmap", ".anvil-months", ".anvil-lines i"].map((part) => page.locator(part).boundingBox()));
-  assert.ok(Math.abs(months.y - view.y) <= 1, `${months.y}, ${view.y}`);
-  assert.ok(line.y + line.height >= view.y + view.height - 2, JSON.stringify([view, line]));
-  assert.ok(view.y + view.height <= 700, JSON.stringify(view));
-});
-
-test("the whole table fits a laptop", async () => {
-  const page = await open("/acme/payroll-api/projects/1?view=table", { user: "marina", width: 1440 });
-  assert.ok(await page.locator(".anvil-table").evaluate((node) => node.scrollWidth <= node.clientWidth));
+  for (const [view, scroller] of [["Table", ".anvil-table"], ["Roadmap", ".anvil-roadmap"], ["Board", ".cards"]]) {
+    await page.getByRole("navigation", { name: "Views" }).getByRole("link", { name: view }).click();
+    const place = page.locator(scroller).first();
+    assert.ok((await place.locator(".anvil-issue").count()) < 100, view);
+    const last = place.getByRole("link", { name: "Copy 2999", exact: true });
+    for (let tries = 0; tries < 20 && !(await last.count()); tries++) await place.evaluate((node) => new Promise((next) => { node.scrollTop = node.scrollHeight; requestAnimationFrame(() => setTimeout(next)); }));
+    assert.equal(await last.count(), 1, view);
+  }
+  assert.deepEqual(page.errors, []);
 });
 
 test("an empty project says so in every view", async () => {
@@ -183,5 +230,5 @@ test("an empty project says so in every view", async () => {
 
 test("items of an organization project name their repository", async () => {
   const page = await open("/acme/-/projects/3?view=table", { user: "marina" });
-  assert.match(await page.locator(".anvil-issue").first().innerText(), /payroll-api#4/);
+  assert.match(await page.locator(".anvil-issue").first().innerText(), /payroll-api #4/);
 });

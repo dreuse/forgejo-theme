@@ -1,0 +1,925 @@
+<script>
+	(() => {
+		const icons = {
+			open: {{svg "octicon-issue-opened" 16 "text green"}}, closed: {{svg "octicon-issue-closed" 16 "text red"}}, pull: {{svg "octicon-git-pull-request" 16 "text green"}}, draft: {{svg "octicon-git-pull-request-draft" 16 "text grey"}},
+			merged: {{svg "octicon-git-merge" 16 "text purple"}}, dropped: {{svg "octicon-git-pull-request-closed" 16 "text red"}}, link: {{svg "octicon-git-pull-request" 12}}, milestone: {{svg "octicon-milestone" 12}}, calendar: {{svg "octicon-calendar" 12}},
+			fold: {{svg "octicon-chevron-down"}}, more: {{svg "octicon-kebab-horizontal"}},
+		};
+		const words = {title: {{ctx.Locale.TrString "repo.projects.title"}}, people: {{ctx.Locale.TrString "repo.issues.new.assignees"}}, labels: {{ctx.Locale.TrString "repo.issues.new.labels"}}, pulls: {{ctx.Locale.TrString "repo.pulls"}}, milestone: {{ctx.Locale.TrString "repo.issues.new.milestone"}}, due: {{ctx.Locale.TrString "repo.issues.due_date"}}};
+		const $ = (selector, from = document) => from.querySelector(selector);
+		const $$ = (selector, from = document) => [...from.querySelectorAll(selector)];
+		const tools = $('.anvil-tools-of');
+		const {link, project, leave, name: projectName, me} = tools.dataset;
+		const [writes, single] = ['write', 'single'].map((name) => name in tools.dataset);
+		const panes = {board: $('#project-board'), table: $('.anvil-table'), roadmap: $('.anvil-roadmap')};
+		const {board, table, roadmap} = panes;
+		const bar = $('.anvil-filters');
+		const list = $('.anvil-list');
+		const refused = $('.anvil-refused');
+		const viewMenu = $('#anvil-view');
+		const lang = document.documentElement.lang;
+		const inOrder = new Intl.Collator(lang, {numeric: true}).compare;
+		const esc = (text) => String(text).replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt()};`);
+		const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+		const chunk = (flat, size) => Array.from({length: Math.floor(flat.length / size)}, (_, at) => flat.slice(at * size, (at + 1) * size));
+		const colorOf = (text) => (/^#[0-9a-f]{3,8}$/i.test(text) ? text : '');
+		const node = (html) => {
+			const holder = document.createElement('template');
+			holder.innerHTML = html;
+			return holder.content.firstElementChild;
+		};
+
+		const DAY = 86400000;
+		const dayOf = (text) => {
+			const found = /^(\d{4})-(\d\d)-(\d\d)$/.exec(text);
+			return found ? Date.UTC(found[1], found[2] - 1, found[3]) / DAY : NaN;
+		};
+		const now = new Date();
+		const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / DAY;
+		const written = (options) => {
+			const format = new Intl.DateTimeFormat(lang, {timeZone: 'UTC', ...options});
+			return (day) => format.format(day * DAY);
+		};
+		const [shortDate, longDate] = [written({month: 'short', day: 'numeric'}), written({month: 'short', day: 'numeric', year: 'numeric'})];
+		const dateText = (text) => {
+			const day = dayOf(text);
+			return Number.isNaN(day) ? text : (text.startsWith(now.getFullYear()) ? shortDate : longDate)(day);
+		};
+		const isLate = (item) => !item.closed && dayOf(item.due) < today;
+
+		let columns = [];
+		let items = [];
+		let fields = new Map();
+		const byId = new Map();
+		const fieldsOf = (text) => {
+			const found = new Map();
+			for (const line of text.split('\n')) {
+				const [, owner, , values] = line.split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll('\\|', '|'));
+				if (owner !== projectName.trim() || !values) continue;
+				let name;
+				for (const part of values.split(' · ')) {
+					const at = part.indexOf(': ');
+					if (at > 0) {
+						name = part.slice(0, at).trim();
+						found.set(name, part.slice(at + 2).trim());
+					} else if (name) found.set(name, `${found.get(name)} · ${part}`);
+				}
+			}
+			return found;
+		};
+		const itemOf = (row, column) => {
+			const [id, kind, path, number, title, labels, milestone, due, created, done, tasks, people, pulls, text, images] = row;
+			const repository = path.split('/').slice(0, -2).join('/');
+			return {
+				id, column, kind, path, number, title, repository, due, created, done, tasks, raw: JSON.stringify(row),
+				closed: ['closed', 'merged', 'dropped'].includes(kind),
+				place: `${single ? '' : `${repository.split('/').pop()} `}#${number}`,
+				labels: chunk(labels, 2).map(([name, color]) => ({name, color: colorOf(color)})),
+				milestone: milestone.length > 1 ? {name: milestone[1], due: milestone[2], path: `${repository}/milestone/${milestone[0]}`} : null,
+				people: chunk(people, 3).map(([name, full, face]) => ({name, full, face})),
+				pulls: chunk(pulls, 4).map(([href, index, name, color]) => ({href, index, name, color})),
+				images: chunk(images, 2), fields: fieldsOf(text),
+			};
+		};
+		const nameOf = (item) => {
+			if (!/[&<]/.test(item.title)) return item.title;
+			return (item.name ??= new DOMParser().parseFromString(item.title, 'text/html').body.textContent);
+		};
+		const textOf = (item) => (item.text ??= plain([nameOf(item), item.place, item.place.replace(' #', '#'), item.milestone?.name ?? '', ...item.labels.map(({name}) => name), ...item.people.flatMap(({name, full}) => [name, full]), ...item.fields.values(), ...item.pulls.map(({index}) => `#${index}`)].join('\n')));
+		const describe = () => {
+			fields = new Map();
+			for (const item of items) {
+				for (const [name, value] of item.fields) {
+					const field = fields.get(name) ?? {name, used: 0, values: new Set()};
+					fields.set(name, field);
+					field.used++;
+					field.values.add(value);
+				}
+			}
+			for (const field of fields.values()) {
+				const every = (test) => [...field.values].every((value) => test.test(value));
+				field.kind = every(/^\d{4}-\d\d-\d\d$/) ? 'date' : every(/^-?\d+([.,]\d+)?$/) ? 'number' : 'text';
+				field.urgent = every(/^P\d$/);
+				field.counted = !field.urgent && every(/\d$/);
+				field.telling = field.kind === 'text' && field.values.size > 1 && (field.urgent || every(/^.{4,24}$/));
+			}
+		};
+		const load = (source) => {
+			const raw = JSON.parse(source).columns.slice(0, -1);
+			byId.clear();
+			columns = raw.map(({id, title, color, rows}) => {
+				const column = {id, title, color: colorOf(color)};
+				column.items = rows.slice(0, -1).map((row) => itemOf(row, column));
+				return column;
+			});
+			items = columns.flatMap((column) => column.items);
+			for (const item of items) byId.set(item.id, item);
+			describe();
+		};
+		load($('#anvil-data').textContent);
+
+		const URGENT = ['#cf222e', '#cf222e', '#d9730d', '#9a6700', '#0969da', '#59636e'];
+		const shape = (color) => (color ? ` style="--of: ${color}"` : '');
+		const chip = (text, {color, icon = '', title = '', href, kind = ''} = {}) => {
+			const inner = `${icon}<span>${esc(text)}</span>`;
+			const rest = `class="anvil-chip ${kind}"${shape(color)}${title ? ` title="${esc(title)}"` : ''}`;
+			return href ? `<a ${rest} href="${esc(href)}">${inner}</a>` : `<span ${rest}>${inner}</span>`;
+		};
+		const faces = ({people}) => people.map(({name, full, face}) => `<img src="${esc(face)}" width="20" height="20" loading="lazy" alt="${esc(name)}" title="${esc(full ? `${name} (${full})` : name)}">`).join('');
+		const titleOf = (item) => `<div class="anvil-issue">${icons[item.kind]}<a class="muted" href="${esc(item.path)}">${item.title}</a><span>${esc(item.place)}</span></div>`;
+		const milestoneOf = ({milestone}) => (milestone ? chip(milestone.name, {icon: icons.milestone, title: `${words.milestone}: ${milestone.name}`, href: milestone.path}) : '');
+		const pullOf = ({href, index, name, color}) => chip(`#${index}`, {icon: `<i class="text ${color}">${icons.link}</i>`, title: name, href});
+		const dueOf = (item) => (item.due ? chip(dateText(item.due), {icon: icons.calendar, title: words.due, kind: isLate(item) ? 'anvil-late' : ''}) : '');
+		const fieldOf = (item, name, named) => {
+			const value = item.fields.get(name);
+			if (value === undefined) return '';
+			const {kind, urgent} = fields.get(name);
+			const text = kind === 'date' ? dateText(value) : value;
+			return chip(named && (kind !== 'text' || value.length < 4) && !urgent ? `${name}: ${text}` : text, {color: urgent && (URGENT[value[1]] ?? URGENT[5]), title: `${name}: ${value}`});
+		};
+
+		const BUILT_IN = [['.people', words.people], ['.labels', words.labels], ['.pulls', words.pulls], ['.milestone', words.milestone], ['.tasks', 'Tasks'], ['.due', words.due]];
+		const ZOOMS = {month: 24, quarter: 8, year: 2.5};
+		const KEPT = ['list', 'group', 'zoom', 'start', 'end', 'fields'];
+		const FILTERS = ['q', 'people', 'labels', 'milestone', 'state'];
+		const memory = `anvil-project-${project}`;
+		const traits = () => new Map([
+			['status', {name: 'Status', of: (item) => [item.column.title], order: () => columns.map(({title}) => title)}],
+			['people', {name: 'Assignee', of: (item) => item.people.map(({name}) => name)}],
+			['labels', {name: 'Label', of: (item) => item.labels.map(({name}) => name), many: true}],
+			['milestone', {name: words.milestone, of: (item) => (item.milestone ? [item.milestone.name] : [])}],
+			...(single ? [] : [['repository', {name: 'Repository', of: (item) => [item.repository.split('/').pop()]}]]),
+			...[...fields.values()].filter(({kind, values}) => kind === 'text' && values.size <= 200).map(({name, counted}) => [`.${name}`, {name, of: (item) => (item.fields.has(name) ? [item.fields.get(name)] : []), counted}]),
+		]);
+		const USED = {'.people': 'people', '.labels': 'labels', '.pulls': 'pulls', '.tasks': 'tasks', '.due': 'due'};
+		const isUsed = (key) => key === '.milestone' ? items.some(({milestone}) => milestone) : items.some((item) => item[USED[key]].length ?? item[USED[key]]);
+		const usual = () => ({
+			list: '', group: 'status', zoom: 'month', start: '', end: '',
+			fields: [...BUILT_IN.map(([key]) => key).filter(isUsed), ...[...fields.values()].filter(({telling}) => telling).sort((a, b) => b.urgent - a.urgent || b.used - a.used).slice(0, 3).map(({name}) => name)],
+		});
+		const settings = {};
+		const remembered = () => {
+			try {
+				return {...JSON.parse(localStorage.getItem(memory))};
+			} catch {
+				return {};
+			}
+		};
+		const read = () => {
+			const asked = new URLSearchParams(location.search);
+			const known = traits();
+			const dates = new Set(['', ...[...fields.values()].filter(({kind}) => kind === 'date').map(({name}) => name)]);
+			const allowed = {list: (value) => !value || known.has(value), group: (value) => value === 'none' || (known.has(value) && !known.get(value).many), zoom: (value) => Object.hasOwn(ZOOMS, value), start: (value) => dates.has(value), end: (value) => dates.has(value), fields: (value) => Array.isArray(value) && value.every((key) => typeof key === 'string')};
+			const given = KEPT.some((name) => asked.has(name)) ? Object.fromEntries(KEPT.filter((name) => asked.has(name)).map((name) => [name, name === 'fields' ? asked.getAll(name).filter(Boolean) : asked.get(name)])) : remembered();
+			const standard = usual();
+			for (const name of KEPT) settings[name] = Object.hasOwn(given, name) && allowed[name](given[name]) ? given[name] : standard[name];
+			for (const name of [...FILTERS, 'pick', 'sort']) settings[name] = asked.get(name) ?? '';
+			settings.view = Object.hasOwn(panes, asked.get('view')) ? asked.get('view') : 'board';
+			for (const name of FILTERS) bar.elements[name].value = settings[name];
+		};
+		const addressOf = (view) => {
+			const standard = usual();
+			const asked = new URLSearchParams();
+			if (view !== 'board') asked.set('view', view);
+			for (const name of [...FILTERS, 'pick', 'sort']) if (settings[name]) asked.set(name, settings[name]);
+			for (const name of KEPT) {
+				if (String(settings[name]) === String(standard[name])) continue;
+				if (name === 'fields') for (const field of settings.fields.length ? settings.fields : ['']) asked.append(name, field);
+				else asked.set(name, settings[name]);
+			}
+			const item = new URLSearchParams(location.search).get('item');
+			if (item && view === settings.view) asked.set('item', item);
+			return `${link}${asked.size ? `?${asked}` : ''}`;
+		};
+		const setItem = (path) => {
+			const address = new URL(location);
+			path ? address.searchParams.set('item', path) : address.searchParams.delete('item');
+			history.replaceState(history.state, '', address);
+		};
+
+		const CHECKS = {
+			people: (item) => item.people.map(({name}) => name), labels: (item) => item.labels.map(({name}) => name),
+			milestone: (item) => (item.milestone ? [item.milestone.name] : []), state: (item) => [item.closed ? 'closed' : 'open'],
+		};
+		const includes = (all, value) => (value === '-' ? !all.length : all.includes(value === '@me' ? me : value));
+		let shown = new Set();
+		const active = () => [...FILTERS, 'pick'].some((name) => settings[name]);
+		const sorted = (trait, values) => {
+			if (trait.order) return [...new Set(trait.order())].filter((value) => values.has(value));
+			const all = [...values.keys()].sort(inOrder);
+			return trait.counted ? all.reverse() : all;
+		};
+		const choose = () => {
+			const asked = plain(settings.q.trim());
+			const checks = Object.entries(CHECKS).filter(([name]) => settings[name]);
+			const fits = items.filter((item) => (!asked || textOf(item).includes(asked)) && checks.every(([name, of]) => includes(of(item), settings[name])));
+			const trait = traits().get(settings.list);
+			if (!trait) settings.pick = '';
+			shown = new Set(settings.pick ? fits.filter((item) => includes(trait.of(item), settings.pick)) : fits);
+			list.hidden = !trait || !items.length;
+			if (!trait) return list.replaceChildren();
+			const counts = new Map();
+			let without = 0;
+			for (const item of fits) {
+				const values = trait.of(item);
+				if (!values.length) without++;
+				for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
+			}
+			if (settings.pick && settings.pick !== '-' && !counts.has(settings.pick)) counts.set(settings.pick, 0);
+			const button = (value, text, count) => `<button type="button" value="${esc(value)}" aria-pressed="${settings.pick === value}"><span>${esc(text)}</span><b>${count}</b></button>`;
+			const focused = list.contains(document.activeElement);
+			list.innerHTML = `<h3>${esc(trait.name)}</h3>${sorted(trait, counts).map((value) => button(value, value, counts.get(value))).join('')}${without || settings.pick === '-' ? button('-', `No ${trait.name}`, without) : ''}`;
+			if (focused) $('[aria-pressed=true]', list)?.focus();
+		};
+
+		const shells = new Map();
+		const holderOf = (column) => document.getElementById(`board_${column.id}`);
+		const cardOf = (item) => {
+			const has = (key) => settings.fields.includes(key);
+			const named = settings.fields.filter((key) => !key.startsWith('.') && fields.has(key));
+			const urgent = named.filter((key) => fields.get(key).urgent);
+			const chips = [
+				...urgent.map((key) => fieldOf(item, key, true)), has('.milestone') ? milestoneOf(item) : '',
+				...(has('.labels') ? item.labels.map(({name, color}) => chip(name, {color, title: name})) : []), ...(has('.pulls') ? item.pulls.map(pullOf) : []),
+				...named.filter((key) => !urgent.includes(key)).map((key) => fieldOf(item, key, true)), has('.due') ? dueOf(item) : '',
+			].join('');
+			const percent = item.tasks && Math.round((100 * item.done) / item.tasks);
+			return `${item.images.length ? `<div class="card-attachment-images">${item.images.map(([path, name]) => `<img src="${esc(path)}" alt="${esc(name)}" loading="lazy">`).join('')}</div>` : ''}<div class="anvil-card">${titleOf(item)}
+				<div class="anvil-people">${writes ? `<button class="anvil-actions-of" type="button" popovertarget="anvil-item" aria-label="Actions for ${esc(nameOf(item))}">${icons.more}</button>` : ''}${has('.people') ? faces(item) : ''}</div>
+				${chips ? `<div class="anvil-chips">${chips}</div>` : ''}
+				${item.tasks && has('.tasks') ? `<div class="anvil-tasks" title="Tasks"><span>${item.done}/${item.tasks}</span><i style="--done: ${percent}%"></i><span>${percent}%</span></div>` : ''}</div>`;
+		};
+		const fill = (shell) => {
+			watchers.get(shell.parentElement)?.unobserve(shell);
+			shell.innerHTML = cardOf(byId.get(Number(shell.dataset.issue)));
+		};
+		const watchers = new Map();
+		const watch = (shell) => {
+			const holder = shell.parentElement;
+			if (!watchers.has(holder)) watchers.set(holder, new IntersectionObserver((entries) => entries.forEach(({isIntersecting, target}) => isIntersecting && byId.has(Number(target.dataset.issue)) && fill(target)), {root: holder, rootMargin: '800px 0px'}));
+			watchers.get(holder).observe(shell);
+		};
+		const count = () => {
+			const filtered = active();
+			const dragged = $('.sortable-chosen, .sortable-ghost', board);
+			for (const column of columns) {
+				const holder = holderOf(column);
+				const label = $('.project-column-issue-count', holder.parentElement);
+				label.textContent = column.items.length;
+				filtered ? label.dataset.left = column.items.filter((item) => shown.has(item)).length : delete label.dataset.left;
+				if (column.items.length || !dragged) holder.parentElement.classList.toggle('anvil-empty', items.length > 0 && !column.items.length);
+			}
+		};
+		let look;
+		const drawBoard = () => {
+			const looks = String(settings.fields);
+			const stale = [];
+			for (const column of columns) {
+				const holder = holderOf(column);
+				const wanted = column.items.map((item) => {
+					let shell = shells.get(item.id);
+					if (!shell) {
+						shell = document.createElement('div');
+						shell.className = `issue-card tw-break-anywhere${writes ? ' tw-cursor-grab' : ''}`;
+						shell.dataset.issue = item.id;
+						shells.set(item.id, shell);
+					}
+					if (shell.raw !== item.raw || (shell.firstChild ? look !== looks : shell.parentElement !== holder)) {
+						shell.raw = item.raw;
+						shell.replaceChildren();
+						stale.push(shell);
+					}
+					shell.hidden = !shown.has(item);
+					return shell;
+				});
+				if (wanted.length !== holder.children.length || wanted.some((shell, at) => shell !== holder.children[at])) holder.replaceChildren(...wanted);
+			}
+			for (const [id, shell] of shells) {
+				if (byId.has(id)) continue;
+				shell.remove();
+				shells.delete(id);
+			}
+			look = looks;
+			const first = new Set(columns.flatMap((column) => {
+				const holder = holderOf(column);
+				const from = Math.max(0, Math.floor(holder.scrollTop / 170) - 3);
+				return column.items.filter((item) => shown.has(item)).slice(from, from + 10).map(({id}) => shells.get(id));
+			}));
+			for (const shell of stale) first.has(shell) ? fill(shell) : watch(shell);
+			count();
+			settle.takeRecords();
+		};
+		let changes = 0;
+		const settle = new MutationObserver(() => {
+			changes++;
+			for (const column of columns) {
+				column.items = [...holderOf(column).children].map((shell) => byId.get(Number(shell.dataset.issue))).filter(Boolean);
+				for (const item of column.items) item.column = column;
+			}
+			items = columns.flatMap((column) => column.items);
+			count();
+		});
+		for (const end of ['pointerup', 'dragend', 'touchend']) document.addEventListener(end, () => setTimeout(count));
+		for (const holder of $$('.cards', board)) settle.observe(holder, {childList: true});
+
+		const windowed = (scroller, holder, tag, draw) => {
+			const [above, below] = [document.createElement(tag), document.createElement(tag)];
+			const drawn = new Map();
+			let [lines, tops, range] = [[], [0], ''];
+			for (const spacer of [above, below]) spacer.className = 'anvil-space';
+			holder.replaceChildren(above, below);
+			const lineAt = (y) => {
+				let [low, high] = [0, lines.length];
+				while (low < high) {
+					const middle = (low + high) >> 1;
+					tops[middle + 1] > y ? high = middle : low = middle + 1;
+				}
+				return low;
+			};
+			const paint = () => {
+				if (!scroller.clientHeight) return;
+				const [from, to] = [lineAt(scroller.scrollTop - 600), Math.min(lines.length, lineAt(scroller.scrollTop + scroller.clientHeight + 600) + 1)];
+				if (range === `${from}-${to}`) return;
+				range = `${from}-${to}`;
+				const wanted = lines.slice(from, to);
+				const kept = new Set(wanted);
+				for (const [line, row] of drawn) {
+					if (kept.has(line)) continue;
+					row.remove();
+					drawn.delete(line);
+				}
+				let next = above.nextSibling;
+				for (const [at, line] of wanted.entries()) {
+					let row = drawn.get(line);
+					if (row === next && row) {
+						next = row.nextSibling;
+						continue;
+					}
+					row ??= draw(line, from + at);
+					drawn.set(line, row);
+					holder.insertBefore(row, next);
+				}
+				above.style.height = `${tops[from]}px`;
+				below.style.height = `${tops.at(-1) - tops[to]}px`;
+			};
+			scroller.addEventListener('scroll', paint, {passive: true});
+			new ResizeObserver(paint).observe(scroller);
+			return {
+				show: (all) => {
+					lines = all;
+					tops = [0];
+					for (const line of all) tops.push(tops.at(-1) + (line.items ? 42 : 37));
+					for (const row of drawn.values()) row.remove();
+					drawn.clear();
+					range = '';
+					above.style.height = '0';
+					below.style.height = `${tops.at(-1)}px`;
+					paint();
+				},
+				find: (line) => drawn.get(line),
+			};
+		};
+		const folded = new Set();
+		const linesOf = (order) => {
+			const trait = traits().get(settings.group);
+			const all = items.filter((item) => shown.has(item));
+			if (!trait) return order(all);
+			const groups = new Map();
+			for (const item of all) {
+				const key = trait.of(item).join(', ');
+				groups.has(key) ? groups.get(key).push(item) : groups.set(key, [item]);
+			}
+			const without = groups.get('');
+			groups.delete('');
+			return [...sorted(trait, groups).map((key) => [key, groups.get(key)]), ...(without ? [['', without]] : [])].flatMap(([key, found]) => {
+				const id = `${settings.group}\n${key}`;
+				const color = settings.group === 'status' && found[0].column.color;
+				return [{id, name: key || `No ${trait.name}`, color, dot: settings.group === 'status', items: found}, ...(folded.has(id) ? [] : order(found))];
+			});
+		};
+		const groupOf = ({id, name, color, dot, items: found}) => `<button type="button" class="anvil-fold" value="${esc(id)}" aria-expanded="${!folded.has(id)}">${icons.fold}${dot ? `<i class="anvil-ring"${shape(color)}></i>` : ''}<span>${esc(name)}</span><b>${found.length}</b></button>`;
+
+		const pen = document.createElement('canvas').getContext('2d');
+		const widths = new Map();
+		const widthOf = (text) => {
+			if (!widths.has(text)) {
+				pen.font ||= '';
+				widths.set(text, Math.min(290, Math.ceil(pen.measureText(text).width) + 16));
+			}
+			return widths.get(text);
+		};
+		pen.font = `500 12px ${getComputedStyle(document.body).fontFamily}`;
+		const fitting = (all, room, draw, textFor) => {
+			let [used, fit] = [0, 0];
+			while (fit < all.length) {
+				const wide = widthOf(textFor(all[fit])) + 5;
+				if (used + wide > room - (fit < all.length - 1 ? 30 : 0) && fit) break;
+				used += wide;
+				fit++;
+			}
+			return `${all.slice(0, fit).map(draw).join('')}${fit < all.length ? `<span class="anvil-rest" title="${esc(all.slice(fit).map(textFor).join(', '))}">+${all.length - fit}</span>` : ''}`;
+		};
+		const statusOf = (item) => {
+			if (!writes) return chip(item.column.title, {color: item.column.color});
+			return `<span class="anvil-chip anvil-status"${shape(item.column.color)}><select autocomplete="off" aria-label="Status: ${esc(nameOf(item))}">${columns.map(({id, title}) => `<option value="${id}"${id === item.column.id ? ' selected' : ''}>${esc(title)}</option>`).join('')}</select></span>`;
+		};
+		const cells = () => {
+			const optional = {
+				'.people': [96, faces, (item) => item.people.map(({name}) => name).join()],
+				'.labels': [330, (item) => fitting(item.labels, 306, ({name, color}) => chip(name, {color, title: name}), ({name}) => name), (item) => item.labels.map(({name}) => name).join()],
+				'.pulls': [130, (item) => fitting(item.pulls, 106, pullOf, ({index}) => `#${index}    `), (item) => item.pulls[0]?.index ?? ''],
+				'.milestone': [190, milestoneOf, (item) => item.milestone?.name ?? ''],
+				'.tasks': [84, (item) => (item.tasks ? `${item.done}/${item.tasks}` : ''), (item) => (item.tasks ? item.done / item.tasks : '')],
+				'.due': [130, dueOf, (item) => item.due],
+			};
+			return [
+				{key: 'title', name: words.title, show: titleOf, value: nameOf},
+				{key: 'status', name: 'Status', width: 170, show: statusOf, value: (item) => columns.indexOf(item.column)},
+				...BUILT_IN.filter(([key]) => settings.fields.includes(key)).map(([key, name]) => ({key, name, width: optional[key][0], show: optional[key][1], value: optional[key][2]})),
+				...settings.fields.filter((name) => fields.has(name)).map((name) => ({key: name, name, width: Math.max(110, Math.min(220, widthOf(name) + 24)), show: (item) => fieldOf(item, name), value: (item) => item.fields.get(name) ?? ''})),
+			];
+		};
+		let shownCells = [];
+		const rows = windowed(table, $('tbody', table), 'tr', (line, at) => {
+			const row = node(line.items ? `<tr class="anvil-group"><th colspan="${shownCells.length}" scope="rowgroup">${groupOf(line)}</th></tr>` : `<tr data-issue="${line.id}">${shownCells.map(({show}, place) => `<td>${place ? `<div>${show(line)}</div>` : show(line)}</td>`).join('')}</tr>`);
+			row.ariaRowIndex = at + 2;
+			return row;
+		});
+		const drawTable = () => {
+			shownCells = cells();
+			const down = settings.sort.startsWith('-');
+			const by = shownCells.find(({key}) => key === settings.sort.slice(down));
+			const isEmpty = (value) => value === '';
+			const order = (all) => {
+				if (!by) return all;
+				const values = new Map(all.map((item) => [item, by.value(item)]));
+				return all.toSorted((a, b) => {
+					const [one, two] = [values.get(a), values.get(b)];
+					return isEmpty(one) - isEmpty(two) || (down ? -1 : 1) * (typeof one === 'number' ? one - two : inOrder(one, two));
+				});
+			};
+			$('table', table).style.setProperty('--fixed', `${shownCells.reduce((sum, {width = 0}) => sum + width, 0)}px`);
+			const focused = document.activeElement?.closest('.anvil-table thead') && document.activeElement.value;
+			$('thead tr', table).innerHTML = shownCells.map((cell) => `<th scope="col"${cell.width ? ` style="width: ${cell.width}px"` : ''}${cell === by ? ` aria-sort="${down ? 'descending' : 'ascending'}"` : ''}><button type="button" value="${esc(cell.key)}">${esc(cell.name)}</button></th>`).join('');
+			if (focused) $$('thead button', table).find(({value}) => value === focused)?.focus();
+			const lines = linesOf(order);
+			$('table', table).ariaRowCount = lines.length + 1;
+			rows.show(lines);
+		};
+
+		const FAR = 3653;
+		let [firstDay, days] = [today, 1];
+		const spanOf = (item) => {
+			const end = dayOf(settings.end ? item.fields.get(settings.end) : item.due || item.milestone?.due);
+			const start = dayOf(settings.start ? item.fields.get(settings.start) : item.created);
+			if (Number.isNaN(end) || Math.abs(end - today) > FAR) return null;
+			return {end, start: Number.isNaN(start) || start > end ? end : Math.max(start, today - FAR)};
+		};
+		const bars = windowed(roadmap, $('ol', roadmap), 'li', (line) => {
+			if (line.items) return node(`<li class="anvil-group">${groupOf(line)}</li>`);
+			const span = spanOf(line);
+			const late = span && span.end < today && !line.closed;
+			return node(`<li data-issue="${line.id}"${late ? ' class="anvil-late"' : ''}><div>${titleOf(line)}${span ? `<button type="button" class="anvil-when" value="${span.start}" title="${esc(longDate(span.end))}">${esc(shortDate(span.end))}</button>` : ''}</div>${span ? `<span class="anvil-bar${line.closed ? ' anvil-done' : ''}" style="--from: ${span.start - firstDay}; --to: ${span.end + 1 - firstDay}${line.column.color ? `; --of: ${line.column.color}` : ''}"><span>${settings.fields.includes('.people') ? faces(line) : ''}<span>${line.title}</span></span></span>` : ''}</li>`);
+		});
+		const monthName = written({month: 'long', year: 'numeric'});
+		const shortMonth = written({month: 'short'});
+		const yearName = written({year: 'numeric'});
+		const dayName = written({day: 'numeric'});
+		let axis = '';
+		const drawAxis = () => {
+			if (roadmap.hidden) return;
+			const wide = ZOOMS[settings.zoom];
+			const from = firstDay + Math.floor(roadmap.scrollLeft / wide);
+			const to = Math.min(firstDay + days, from + Math.ceil(roadmap.clientWidth / wide) + 60);
+			const key = `${settings.zoom} ${firstDay} ${from} ${to}`;
+			if (axis === key) return;
+			axis = key;
+			const [big, small] = [[], []];
+			const start = new Date((from - 31) * DAY);
+			for (let year = start.getUTCFullYear(), month = start.getUTCMonth(); ; month++) {
+				const day = Date.UTC(year, month, 1) / DAY;
+				if (day > to) break;
+				if (settings.zoom !== 'year') big.push([day, monthName(day)]);
+				else {
+					small.push([day, shortMonth(day)]);
+					if (new Date(day * DAY).getUTCMonth() === 0) big.push([day, yearName(day)]);
+				}
+			}
+			if (settings.zoom !== 'year') for (let day = from - 7 - ((from - 7 - 4) % 7); day <= to; day += 7) small.push([day, dayName(day)]);
+			const seen = ([day]) => day >= firstDay;
+			const next = big.find(([day]) => day > from);
+			const leading = !next || (next[0] - from) * wide > 130 ? (settings.zoom === 'year' ? yearName : monthName)(from) : '';
+			const near = (day) => Math.abs(day - today) * wide < 22;
+			$('.anvil-dates > div', roadmap).innerHTML = `${leading && `<b class="anvil-current">${esc(leading)}</b>`}${big.filter((mark) => seen(mark) && mark[0] > from).map(([day, name]) => `<b style="--at: ${day - firstDay}">${esc(name)}</b>`).join('')}${small.filter((mark) => seen(mark) && !near(mark[0])).map(([day, name]) => `<span style="--at: ${day - firstDay}">${esc(name)}</span>`).join('')}<em style="--at: ${today - firstDay}">${esc(dayName(today))}</em>`;
+			$('.anvil-lines', roadmap).innerHTML = `${(settings.zoom === 'quarter' ? big : small).filter(seen).map(([day]) => `<span style="--at: ${day - firstDay}"></span>`).join('')}<i style="--at: ${today - firstDay + 0.5}"></i>`;
+		};
+		const goTo = (day) => {
+			const names = $('.anvil-dates > b', roadmap).offsetWidth;
+			roadmap.scrollLeft = (day - firstDay) * ZOOMS[settings.zoom] - (roadmap.clientWidth - names) / 3;
+			drawAxis();
+		};
+		let drawnSpan;
+		const drawRoadmap = () => {
+			const spans = items.map(spanOf).filter(Boolean);
+			const margin = Math.ceil(400 / ZOOMS[settings.zoom]);
+			firstDay = Math.min(today, ...spans.map(({start}) => start)) - margin;
+			days = Math.max(today, ...spans.map(({end}) => end)) + 4 * margin - firstDay;
+			roadmap.style.setProperty('--days', days);
+			roadmap.style.setProperty('--day', `${ZOOMS[settings.zoom]}px`);
+			const ends = new Map(items.map((item) => [item, spanOf(item)?.end ?? Infinity]));
+			bars.show(linesOf((all) => all.toSorted((a, b) => (ends.get(a) === ends.get(b) ? 0 : ends.get(a) - ends.get(b)))));
+			axis = '';
+			const span = `${firstDay} ${settings.zoom}`;
+			if (drawnSpan !== span) goTo(today);
+			drawnSpan = span;
+			drawAxis();
+		};
+		roadmap.addEventListener('scroll', drawAxis, {passive: true});
+		new ResizeObserver(drawAxis).observe(roadmap);
+
+		const render = () => {
+			choose();
+			const {view} = settings;
+			for (const [name, pane] of Object.entries(panes)) pane.hidden = name !== view || (name !== 'board' && !items.length);
+			bar.hidden = !items.length;
+			$('.anvil-without').hidden = items.length > 0 || view === 'board';
+			$('.anvil-unmatched').hidden = shown.size > 0 || !active();
+			$('[type=reset]', bar).hidden = !active();
+			bar.elements.today.hidden = view !== 'roadmap';
+			for (const tab of $$('.anvil-views nav a')) {
+				tab.dataset.view === view ? tab.ariaCurrent = 'page' : tab.removeAttribute('aria-current');
+				tab.href = addressOf(tab.dataset.view);
+			}
+			({board: drawBoard, table: drawTable, roadmap: drawRoadmap})[view]();
+		};
+		const remember = () => {
+			try {
+				localStorage.setItem(memory, JSON.stringify(Object.fromEntries(KEPT.map((name) => [name, settings[name]]))));
+			} catch {}
+		};
+		const change = (wanted, history_ = 'replaceState') => {
+			Object.assign(settings, wanted);
+			if (KEPT.some((name) => name in wanted)) remember();
+			render();
+			history[history_](null, '', addressOf(settings.view));
+		};
+		const offer = () => {
+			for (const name of ['people', 'labels', 'milestone']) {
+				const select = bar.elements[name];
+				const names = [...new Set(items.flatMap(CHECKS[name]))].sort(inOrder);
+				select.replaceChildren(...[...select.options].slice(0, 2), ...(name === 'people' && names.includes(me) ? [new Option('Me', '@me')] : []), ...names.map((value) => new Option(value, value)));
+				if (settings[name] && ![...select.options].some(({value}) => value === settings[name])) select.append(new Option(settings[name], settings[name]));
+				select.hidden = !names.length;
+				select.value = settings[name];
+			}
+		};
+		const main = $('.anvil-main');
+		const start = () => {
+			read();
+			offer();
+			render();
+		};
+		start();
+		main.style.setProperty('--anvil-top', `${Math.round(main.getBoundingClientRect().top + scrollY) + 16}px`);
+		if (settings.view !== 'board') render();
+		if (KEPT.some((name) => String(settings[name]) !== String(usual()[name]))) history.replaceState(null, '', addressOf(settings.view));
+		addEventListener('popstate', start);
+
+		$('.anvil-views nav').addEventListener('click', (event) => {
+			const tab = event.target.closest('a');
+			if (!tab || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+			event.preventDefault();
+			if (tab.dataset.view !== settings.view) change({view: tab.dataset.view}, 'pushState');
+		});
+		bar.addEventListener('input', () => change(Object.fromEntries(FILTERS.map((name) => [name, bar.elements[name].value]))));
+		bar.addEventListener('submit', (event) => event.preventDefault());
+		bar.addEventListener('reset', (event) => {
+			event.preventDefault();
+			for (const name of FILTERS) bar.elements[name].value = '';
+			change(Object.fromEntries([...FILTERS, 'pick'].map((name) => [name, ''])));
+			bar.elements.q.focus();
+		});
+		bar.elements.today.addEventListener('click', () => goTo(today));
+		list.addEventListener('click', (event) => {
+			const button = event.target.closest('button');
+			if (button) change({pick: settings.pick === button.value ? '' : button.value});
+		});
+		const pin = (menu, button) => {
+			const {right, top, bottom} = button.getBoundingClientRect();
+			menu.style.left = `${Math.max(8, Math.min(right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8))}px`;
+			menu.style.top = `${Math.max(8, bottom + 4 + menu.offsetHeight > innerHeight ? top - 4 - menu.offsetHeight : bottom + 4)}px`;
+		};
+		const drawMenu = () => {
+			const known = traits();
+			const choice = (name, label, options) => `<label>${label}<select name="${name}" autocomplete="off">${options.map(([value, text]) => `<option value="${esc(value)}"${settings[name] === value ? ' selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
+			const dates = [...fields.values()].filter(({kind}) => kind === 'date').map(({name}) => [name, name]);
+			const box = (key, name, sample = '') => `<label><input type="checkbox" name="fields" value="${esc(key)}" autocomplete="off"${settings.fields.includes(key) ? ' checked' : ''}><span>${esc(name)}</span><em>${esc(sample)}</em></label>`;
+			const own = [...fields.values()].sort((a, b) => b.used - a.used).map(({name, kind, values}) => {
+				const [sample] = values;
+				return box(name, name, kind === 'date' ? dateText(sample) : sample);
+			}).join('');
+			const {view} = settings;
+			viewMenu.innerHTML = [
+				view === 'roadmap' ? choice('zoom', 'Zoom', [['month', 'Month'], ['quarter', 'Quarter'], ['year', 'Year']]) : '',
+				view === 'board' ? '' : choice('group', 'Group by', [['none', 'None'], ...[...known].filter(([, {many}]) => !many).map(([key, {name}]) => [key, name])]),
+				choice('list', 'Side list', [['', 'None'], ...[...known].map(([key, {name}]) => [key, name])]),
+				view === 'roadmap' ? `<hr>${choice('start', 'Start', [['', 'Created'], ...dates])}${choice('end', 'End', [['', words.due], ...dates])}` : `<hr><h3>${view === 'board' ? 'Show on cards' : 'Columns'}</h3>${BUILT_IN.map(([key, name]) => box(key, name)).join('')}${own ? `<hr><h3>Fields of this project</h3>${own}` : ''}`,
+			].join('');
+		};
+		viewMenu.addEventListener('beforetoggle', (event) => event.newState === 'open' && drawMenu());
+		viewMenu.addEventListener('toggle', (event) => event.newState === 'open' && pin(viewMenu, $('[popovertarget="anvil-view"]')));
+		viewMenu.addEventListener('submit', (event) => event.preventDefault());
+		viewMenu.addEventListener('change', ({target}) => {
+			if (target.name !== 'fields') return change({[target.name]: target.value, ...(target.name === 'list' && {pick: ''})});
+			const wanted = new Set($$('[name=fields]:checked', viewMenu).map(({value}) => value));
+			change({fields: [...settings.fields.filter((key) => wanted.has(key)), ...[...wanted].filter((key) => !settings.fields.includes(key))]});
+		});
+		const about = $('#anvil-about');
+		about?.addEventListener('toggle', (event) => {
+			if (event.newState !== 'open') return;
+			const {left, bottom} = $('.anvil-about').getBoundingClientRect();
+			about.style.left = `${Math.max(8, Math.min(left, innerWidth - about.offsetWidth - 8))}px`;
+			about.style.top = `${bottom + 6}px`;
+		});
+
+		let queue = Promise.resolve();
+		const post = async (path, body) => {
+			const json = !(body instanceof URLSearchParams);
+			const answer = await fetch(path, {method: 'POST', body: json ? JSON.stringify(body) : body, ...(json && {headers: {'content-type': 'application/json'}})}).catch(() => null);
+			if (answer?.ok && !answer.redirected) return answer;
+			refused.hidden = false;
+			return null;
+		};
+		const send = (path, body) => {
+			changes++;
+			refused.hidden = true;
+			return queue = queue.then(() => post(path, body));
+		};
+		const save = (column, order = column.items) => send(`${link}/${column.id}/move`, {issues: order.map(({id}, sorting) => ({issueID: id, sorting}))});
+		const put = (item, column, at) => {
+			item.column.items.splice(item.column.items.indexOf(item), 1);
+			column.items.splice(at, 0, item);
+			item.column = column;
+			items = columns.flatMap((each) => each.items);
+			render();
+		};
+		const move = async (item, column, first) => {
+			const [from, at] = [item.column, item.column.items.indexOf(item)];
+			put(item, column, first ? 0 : column.items.length - (from === column));
+			if (await save(column)) return true;
+			if (byId.get(item.id) === item && item.column === column) put(item, from, at);
+			await refresh();
+		};
+		let refreshing;
+		const reload = async () => {
+			for (;;) {
+				await queue;
+				const before = changes;
+				const answer = await fetch(location.href).catch(() => null);
+				if (!answer?.ok) return;
+				const source = /<script type="application\/json" id="anvil-data">([^<]*)</.exec(await answer.text())?.[1];
+				if (!source) return;
+				if (before !== changes || $('.sortable-chosen', board)) continue;
+				const titles = () => String(columns.map(({id, title}) => [id, title]));
+				const known = titles();
+				load(source);
+				if (titles() !== known) return location.reload();
+				offer();
+				return render();
+			}
+		};
+		const refresh = () => refreshing ??= reload().finally(() => refreshing = null);
+		new PerformanceObserver((all) => {
+			if (!all.getEntries().some(({name, responseStatus, redirectStart}) => name.endsWith('/move') && (responseStatus === 0 || responseStatus >= 400 || redirectStart))) return;
+			changes++;
+			refused.hidden = false;
+			refresh();
+		}).observe({type: 'resource'});
+
+		for (const head of [table, roadmap]) {
+			head.addEventListener('click', (event) => {
+				const button = event.target.closest('button');
+				if (button?.matches('.anvil-fold')) {
+					folded.has(button.value) ? folded.delete(button.value) : folded.add(button.value);
+					render();
+					$$('.anvil-fold', head).find(({value}) => value === button.value)?.focus();
+				} else if (button?.matches('.anvil-when')) goTo(Number(button.value));
+				else if (button) change({sort: settings.sort === button.value ? `-${button.value}` : button.value});
+			});
+		}
+		table.addEventListener('change', async ({target}) => {
+			const item = byId.get(Number(target.closest('tr').dataset.issue));
+			const saving = move(item, columns.find(({id}) => id === Number(target.value)));
+			const again = () => rows.find(byId.get(item.id))?.querySelector('select')?.focus();
+			again();
+			if (!await saving) again();
+		});
+
+		const side = $('.anvil-side', tools);
+		const isItem = (path) => /^\/.+\/(issues|pulls)\/\d+$/.test(path);
+		const unfinished = (page) => $$('textarea', page).some((text) => text.checkVisibility() && text.value !== text.defaultValue);
+		const close = () => {
+			const page = $('iframe', side)?.contentDocument;
+			if (!page || !unfinished(page) || confirm(leave)) side.close();
+		};
+		const show = (path) => {
+			const frame = document.createElement('iframe');
+			frame.src = path;
+			frame.title = 'Item';
+			frame.addEventListener('load', () => {
+				const page = frame.contentDocument;
+				if (!page || !isItem(frame.contentWindow.location.pathname)) return side.close();
+				page.addEventListener('keydown', (event) => {
+					if (event.key !== 'Escape' || event.defaultPrevented || event.target.matches('input, textarea, select') || $('dialog[open], details[open], .ui.modal.visible, .ui.dropdown.visible', page)) return;
+					close();
+				});
+			});
+			$('iframe', side)?.remove();
+			side.append(frame);
+			$('header a', side).href = path;
+			side.showModal();
+			setItem(path);
+		};
+		$('header button', side).addEventListener('click', close);
+		side.addEventListener('click', (event) => event.target === side && close());
+		side.addEventListener('cancel', (event) => {
+			event.preventDefault();
+			close();
+		});
+		side.addEventListener('close', async () => {
+			const path = $('header a', side).getAttribute('href');
+			$('iframe', side).remove();
+			setItem('');
+			const focus = () => $$('.anvil-issue > a', panes[settings.view]).find((title) => title.getAttribute('href') === path)?.focus();
+			focus();
+			await refresh();
+			focus();
+		});
+		main.addEventListener('click', (event) => {
+			if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+			const drawnBar = event.target.closest('.anvil-bar');
+			const title = event.target.closest('.anvil-issue > a');
+			if (!title && !drawnBar) return;
+			event.preventDefault();
+			show(title ? title.getAttribute('href') : byId.get(Number(drawnBar.closest('li').dataset.issue)).path);
+		});
+		const asked = new URLSearchParams(location.search).get('item');
+		if (asked && items.some(({path}) => path === asked)) show(asked);
+
+		const menu = $('.anvil-item-menu', tools);
+		if (!menu) return;
+		const assign = (repository, issue, id) => send(`${repository}/issues/projects`, new URLSearchParams({issue_ids: issue, id}));
+		const undo = $('.anvil-undo', tools);
+		const remove = async (item) => {
+			const {column, repository, id} = item;
+			const before = column.items.map((other) => other.id);
+			if (!await assign(repository, id, 0)) return;
+			const now = byId.get(id);
+			if (now) now.column.items.splice(now.column.items.indexOf(now), 1);
+			items = columns.flatMap((each) => each.items);
+			byId.delete(id);
+			render();
+			undo.hidden = false;
+			$('button', undo).onclick = async () => {
+				if (!await assign(repository, id, project)) return;
+				undo.hidden = true;
+				const now = columns.find((each) => each.id === column.id);
+				const present = now.items.map((other) => other.id);
+				await save(now, [...before.filter((other) => other === id || present.includes(other)), ...present.filter((other) => !before.includes(other))].map((other) => ({id: other})));
+				await refresh();
+			};
+		};
+
+		let current;
+		board.addEventListener('click', (event) => {
+			const button = event.target.closest('.anvil-actions-of');
+			if (button) current = byId.get(Number(button.closest('.issue-card').dataset.issue));
+		});
+		const actionsOf = ({id}) => shells.get(id)?.querySelector('.anvil-actions-of');
+		menu.addEventListener('toggle', (event) => {
+			if (event.newState !== 'open') return;
+			pin(menu, actionsOf(current));
+			for (const button of $$('[data-column]', menu)) button.disabled = Number(button.dataset.column) === current.column.id;
+		});
+		menu.addEventListener('click', async (event) => {
+			const button = event.target.closest('button');
+			if (!button) return;
+			const item = byId.get(current.id);
+			menu.hidePopover();
+			if (!item) return;
+			if (button.value === 'link') return navigator.clipboard.writeText(new URL(item.path, location).href);
+			if (button.value === 'remove') return remove(item);
+			await move(item, columns.find(({id}) => id === Number(button.dataset.column)) ?? item.column, button.value === 'top');
+			actionsOf(item)?.focus();
+		});
+
+		const form = $('.anvil-new', tools);
+		const {title, repository: choice} = form.elements;
+		const found = $('.anvil-found > div', form);
+		const repository = () => choice?.value ?? form.dataset.repository;
+		const target = () => columns.find(({id}) => id === Number(form.dataset.column));
+		const putAway = () => {
+			form.hidden = true;
+			title.value = '';
+			found.replaceChildren();
+		};
+		const seat = async (test) => {
+			await refresh();
+			const item = items.find(test);
+			if (item) {
+				await move(item, target(), true);
+				holderOf(target()).scrollTop = 0;
+			}
+			title.value = '';
+			found.replaceChildren();
+			title.focus();
+		};
+		const busy = async (work) => {
+			if (form.ariaBusy === 'true') return;
+			form.ariaBusy = 'true';
+			title.readOnly = true;
+			await work().catch(() => refused.hidden = false);
+			title.readOnly = false;
+			form.ariaBusy = null;
+		};
+		board.addEventListener('click', async (event) => {
+			const button = event.target.closest('.anvil-add');
+			if (!button) return;
+			form.dataset.column = button.dataset.column;
+			holderOf(target()).before(form);
+			form.hidden = false;
+			title.focus();
+			if (!choice || choice.options.length) return;
+			const answer = await fetch(`/repo/search?uid=${form.dataset.owner}&exclusive=1&archived=0&limit=50&sort=updated&order=desc`).catch(() => null);
+			const {data = []} = answer?.ok ? await answer.json() : {};
+			choice.replaceChildren(...data.map(({repository: {full_name: name, link: path}}) => new Option(name.split('/').pop(), path)));
+			choice.value = items[0]?.repository ?? choice.value;
+			if (!choice.value) choice.selectedIndex = 0;
+		});
+		let typed;
+		form.addEventListener('input', () => {
+			clearTimeout(typed);
+			const asking = title.value.trim();
+			if (asking.length < 2) return found.replaceChildren();
+			typed = setTimeout(async () => {
+				const answer = await fetch(`${repository()}/issues/search?${new URLSearchParams({q: asking, state: 'open', limit: 10})}`).catch(() => null);
+				if (!answer?.ok || title.value.trim() !== asking) return;
+				found.replaceChildren(...(await answer.json()).filter(({id}) => !byId.has(id)).slice(0, 5).map(({id, number, title: name}) => {
+					const button = Object.assign(document.createElement('button'), {type: 'button', textContent: `#${number} ${name}`});
+					button.addEventListener('click', () => busy(async () => {
+						if (await assign(repository(), id, project)) await seat((item) => item.id === id);
+					}));
+					return button;
+				}));
+			}, 250);
+		});
+		form.addEventListener('submit', (event) => {
+			event.preventDefault();
+			clearTimeout(typed);
+			busy(async () => {
+				const answer = await send(`${repository()}/issues/new`, new URLSearchParams({title: title.value, project_id: project}));
+				if (!answer) return;
+				const {redirect} = await answer.json();
+				await seat(({path}) => path === redirect);
+			});
+		});
+		form.addEventListener('keydown', (event) => {
+			if (event.key !== 'Escape') return;
+			putAway();
+			$('.anvil-add', form.parentElement).focus();
+		});
+		document.addEventListener('pointerdown', (event) => {
+			if (!form.hidden && !title.value && !form.contains(event.target)) putAway();
+		});
+
+		const recolor = new MutationObserver((changes) => {
+			for (const {target: changed} of changes) {
+				if (!changed.style.background) continue;
+				const color = changed.style.backgroundColor;
+				changed.style.setProperty('--anvil-dot', color);
+				changed.style.removeProperty('background');
+				changed.style.removeProperty('color');
+			}
+		});
+		const reorder = new MutationObserver(() => {
+			const order = $$('.project-column', board).map(({dataset}) => Number(dataset.id));
+			columns.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+			items = columns.flatMap((column) => column.items);
+		});
+		reorder.observe($('.board', board), {childList: true});
+		for (const each of $$('.project-column', board)) {
+			recolor.observe(each, {attributeFilter: ['style']});
+			const field = $('.edit-project-column-modal [name=color]', each);
+			$('.edit-project-column-button', each)?.addEventListener('click', () => {
+				if (!field.value) each.style.removeProperty('--anvil-dot');
+			});
+			const saved = new MutationObserver(() => {
+				const column = columns.find(({id}) => id === Number(each.dataset.id));
+				column.title = $('.project-column-title-label', each).textContent;
+				column.color = colorOf(field.value);
+				field.closest('dialog').close();
+			});
+			if (field) saved.observe($('.project-column-title-label', each), {childList: true});
+		}
+	})();
+</script>

@@ -1,170 +1,21 @@
-{{$page := .Page}}
-{{$some := false}}
-{{range $page.Columns}}{{if index $page.IssuesMap .ID}}{{$some = true}}{{end}}{{end}}
-{{$canMove := .CanMove}}
 <div class="anvil-views">
 <nav aria-label="Views">
-	<a href="{{$page.Link}}"{{if not .View}} aria-current="page"{{end}}>{{svg "octicon-project"}}Board</a>
-	<a href="{{$page.Link}}?view=table"{{if eq .View "table"}} aria-current="page"{{end}}>{{svg "octicon-table"}}Table</a>
-	<a href="{{$page.Link}}?view=roadmap"{{if eq .View "roadmap"}} aria-current="page"{{end}}>{{svg "octicon-project-roadmap"}}Roadmap</a>
+	<a href="{{.Link}}" data-view="board">{{svg "octicon-project"}}Board</a>
+	<a href="{{.Link}}?view=table" data-view="table">{{svg "octicon-table"}}Table</a>
+	<a href="{{.Link}}?view=roadmap" data-view="roadmap">{{svg "octicon-project-roadmap"}}Roadmap</a>
 </nav>
-{{if $some}}
 <form class="anvil-filters" role="search" aria-label="Filter items">
-	<label>{{svg "octicon-search"}}<input type="search" name="q" autocomplete="off" placeholder="Filter items" aria-label="Filter items"></label>
+	<label>{{svg "octicon-search"}}<input type="search" name="q" autocomplete="off" placeholder="Filter by title, number, label, person or field" aria-label="Filter items"></label>
 	<select name="people" autocomplete="off" aria-label="Assignee"><option value="">Assignee</option><option value="-">Nobody</option></select>
 	<select name="labels" autocomplete="off" aria-label="{{ctx.Locale.Tr "repo.issues.filter_label"}}"><option value="">{{ctx.Locale.Tr "repo.issues.filter_label"}}</option><option value="-">{{ctx.Locale.Tr "repo.issues.filter_label_select_no_label"}}</option></select>
 	<select name="milestone" autocomplete="off" aria-label="{{ctx.Locale.Tr "repo.issues.new.milestone"}}"><option value="">{{ctx.Locale.Tr "repo.issues.new.milestone"}}</option><option value="-">{{ctx.Locale.Tr "repo.issues.new.no_milestone"}}</option></select>
 	<select name="state" autocomplete="off" aria-label="State"><option value="">State</option><option value="open">{{ctx.Locale.Tr "repo.issues.open_title"}}</option><option value="closed">{{ctx.Locale.Tr "repo.issues.closed_title"}}</option></select>
 	<button type="reset" hidden>Clear</button>
+	<button class="ui basic button" type="button" name="today" hidden>Today</button>
+	<button class="ui basic button" type="button" popovertarget="anvil-view">{{svg "octicon-sliders"}}View</button>
 </form>
-{{end}}
 </div>
-<p class="ui negative message anvil-refused" role="alert" hidden>Not saved. Try again.</p>
+<form class="anvil-view-menu" id="anvil-view" popover aria-label="View"></form>
+<p class="ui negative message anvil-refused" role="alert" hidden>Not saved. Reload the page and try again.</p>
 <p class="anvil-none anvil-unmatched" role="status" hidden>No items match these filters.</p>
-{{if and .View (not $some)}}
-<p class="anvil-none">This project has no items yet.</p>
-{{else if eq .View "table"}}
-<div class="anvil-table" data-link="{{$page.Link}}">
-	<table>
-		<thead>
-			<tr>
-				<th><button type="button">{{ctx.Locale.Tr "repo.projects.title"}}</button></th>
-				<th><button type="button">Status</button></th>
-				<th><button type="button">{{ctx.Locale.Tr "repo.issues.new.assignees"}}</button></th>
-				<th><button type="button">{{ctx.Locale.Tr "repo.issues.new.labels"}}</button></th>
-				<th><button type="button">{{ctx.Locale.Tr "repo.pulls"}}</button></th>
-				<th><button type="button">{{ctx.Locale.Tr "repo.issues.new.milestone"}}</button></th>
-				<th><button type="button">{{ctx.Locale.Tr "repo.issues.due_date"}}</button></th>
-			</tr>
-		</thead>
-		<tbody>
-			{{range $place, $column := $page.Columns}}
-			{{range index $page.IssuesMap .ID}}
-			{{$pulls := index $page.LinkedPRs .ID}}
-			<tr data-issue="{{.ID}}" data-column="{{$column.ID}}">
-				<td data-sort="{{.Title}}">{{template "custom/project_issue" (dict "Issue" . "Page" $page)}}</td>
-				<td data-sort="{{$place}}">
-					<div>
-						<i{{if $column.Color}} style="background: {{$column.Color}}"{{end}}></i>
-						{{if $canMove}}
-						<select autocomplete="off" aria-label="Status: {{.Title}}">
-							{{range $page.Columns}}<option value="{{.ID}}" data-color="{{.Color}}"{{if eq .ID $column.ID}} selected{{end}}>{{.Title}}</option>{{end}}
-						</select>
-						{{else}}{{$column.Title}}{{end}}
-					</div>
-				</td>
-				<td data-sort="{{range .Assignees}}{{.Name}} {{end}}"><div>{{range .Assignees}}<a href="{{.HomeLink}}" title="{{.Name}}{{if .FullName}} ({{.FullName}}){{end}}">{{ctx.AvatarUtils.Avatar . 22}}</a>{{end}}</div></td>
-				<td data-sort="{{range .Labels}}{{.Name}} {{end}}"><div>{{range .Labels}}{{RenderLabel ctx .}}{{end}}</div></td>
-				<td data-sort="{{range $pulls}}{{.Index}} {{end}}"><div>{{range $pulls}}<a href="{{.Link}}" title="{{.Title}}"><span class="text {{if .PullRequest.HasMerged}}purple{{else if .IsClosed}}red{{else}}green{{end}}">{{svg "octicon-git-merge"}}</span> #{{.Index}}</a>{{end}}</div></td>
-				<td data-sort="{{if .MilestoneID}}{{.Milestone.Name}}{{end}}">{{if .MilestoneID}}<a href="{{.Repo.Link}}/milestone/{{.MilestoneID}}">{{.Milestone.Name}}</a>{{end}}</td>
-				<td data-sort="{{if .DeadlineUnix}}{{.DeadlineUnix}}{{end}}">{{if .DeadlineUnix}}<span{{if and .IsOverdue (not .IsClosed)}} class="text red"{{end}}>{{DateUtils.AbsoluteShort .DeadlineUnix}}</span>{{end}}</td>
-			</tr>
-			{{end}}
-			{{end}}
-		</tbody>
-	</table>
-</div>
-<script>
-	(() => {
-		const view = document.querySelector('.anvil-table');
-		const refused = document.querySelector('.anvil-refused');
-		const body = view.querySelector('tbody');
-		const heads = [...view.querySelectorAll('th')];
-		const rows = [...body.rows];
-		const inOrder = new Intl.Collator(document.documentElement.lang, {numeric: true}).compare;
-		for (const [index, head] of heads.entries()) {
-			head.querySelector('button').addEventListener('click', () => {
-				const down = head.ariaSort === 'ascending';
-				for (const other of heads) other.ariaSort = null;
-				head.ariaSort = down ? 'descending' : 'ascending';
-				const value = (row) => row.cells[index].dataset.sort;
-				body.append(...rows.toSorted((a, b) => !value(a) - !value(b) || (down ? -1 : 1) * inOrder(value(a), value(b))));
-			});
-		}
-		body.addEventListener('change', async ({target: select}) => {
-			const row = select.closest('tr');
-			const column = select.value;
-			const others = rows.filter((other) => other !== row && other.dataset.column === column);
-			select.disabled = true;
-			const answer = await fetch(`${view.dataset.link}/${column}/move`, {
-				method: 'POST', headers: {'content-type': 'application/json'},
-				body: JSON.stringify({issues: [...others, row].map((item, sorting) => ({issueID: Number(item.dataset.issue), sorting}))}),
-			}).catch(() => null);
-			select.disabled = false;
-			select.focus();
-			refused.hidden = Boolean(answer?.ok);
-			if (!answer?.ok) {
-				select.value = row.dataset.column;
-				return;
-			}
-			row.dataset.column = column;
-			select.closest('td').dataset.sort = select.selectedIndex;
-			select.previousElementSibling.style.background = select.selectedOptions[0].dataset.color;
-			rows.push(...rows.splice(rows.indexOf(row), 1));
-		});
-	})();
-</script>
-{{else if eq .View "roadmap"}}
-<div class="anvil-roadmap" tabindex="0" role="region" aria-label="Roadmap"><div>
-	<div class="anvil-lines"></div>
-	<div class="anvil-months" aria-hidden="true"><b></b></div>
-	<ol>
-		{{range $page.Columns}}
-		{{range index $page.IssuesMap .ID}}
-		{{$due := .DeadlineUnix}}
-		{{if and (not $due) .MilestoneID}}{{$due = .Milestone.DeadlineUnix}}{{end}}
-		<li{{if $due}} data-from="{{.CreatedUnix}}" data-to="{{$due}}"{{end}}>
-			{{template "custom/project_issue" (dict "Issue" . "Page" $page)}}
-			{{if $due}}
-			<span class="anvil-bar{{if .IsClosed}} anvil-done{{end}}"></span>
-			<span>{{DateUtils.AbsoluteShort $due}}</span>
-			{{else}}
-			<span>No due date</span>
-			{{end}}
-		</li>
-		{{end}}
-		{{end}}
-	</ol>
-</div></div>
-<script>
-	(() => {
-		const view = document.querySelector('.anvil-roadmap');
-		const months = view.querySelector('.anvil-months');
-		const lines = view.querySelector('.anvil-lines');
-		const names = months.firstElementChild.offsetWidth;
-		const list = view.querySelector('ol');
-		const planned = [...list.querySelectorAll('[data-to]')];
-		const day = 86400000;
-		const now = Date.now();
-		const starts = planned.map((item) => item.dataset.from * 1000);
-		const ends = planned.map((item) => item.dataset.to * 1000);
-		const first = new Date(Math.min(now, ...starts, ...ends));
-		first.setDate(1);
-		first.setHours(0, 0, 0, 0);
-		const last = new Date(Math.max(now, ...ends) + 14 * day);
-		last.setMonth(last.getMonth() + 1, 1);
-		last.setHours(0, 0, 0, 0);
-		const place = (time) => (time - first) / day;
-		view.style.setProperty('--days', Math.ceil(place(last)));
-		view.style.setProperty('--day', `${Math.min(24, Math.max(4, (view.clientWidth - names) / place(last)))}px`);
-		for (const [index, item] of planned.entries()) {
-			item.style.setProperty('--from', place(Math.min(starts[index], ends[index] - day)));
-			item.style.setProperty('--to', place(ends[index]));
-			item.classList.toggle('anvil-late', ends[index] < now && !item.querySelector('.anvil-done'));
-		}
-		list.prepend(...planned.toSorted((a, b) => a.dataset.to - b.dataset.to));
-		for (const month = new Date(first); month < last; month.setMonth(month.getMonth() + 1)) {
-			const name = document.createElement('span');
-			name.textContent = month.toLocaleDateString(document.documentElement.lang, {month: 'short', year: month.getMonth() && lines.childElementCount ? undefined : 'numeric'});
-			const line = document.createElement('span');
-			for (const part of [name, line]) part.style.setProperty('--at', place(month));
-			months.append(name);
-			lines.append(line);
-		}
-		const today = document.createElement('i');
-		today.style.setProperty('--at', place(now));
-		lines.append(today);
-		view.scrollLeft = today.offsetLeft - names - (view.clientWidth - names) / 3;
-	})();
-</script>
-{{end}}
+<p class="anvil-none anvil-without" hidden>This project has no items yet.</p>

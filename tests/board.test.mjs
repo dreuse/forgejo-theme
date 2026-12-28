@@ -13,6 +13,7 @@ const columns = (page) => page.locator(".project-column").evaluateAll((all) => a
 const shown = (page) => page.locator(".anvil-issue a:visible").allTextContents();
 const card = (page, title) => page.locator(".issue-card", { has: page.getByRole("link", { name: title, exact: true }) });
 const saved = (page, part) => page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith(part));
+const answers = (page, wanted, part) => page.waitForEvent("requestfinished", (request) => request.resourceType() === "fetch" && request.url().endsWith(part) && !--wanted);
 const kept = async (page) => {
   const other = await page.context().newPage();
   await other.goto(page.url().split("?")[0]);
@@ -34,6 +35,16 @@ async function board(titles, view) {
   }, titles);
   await page.goto(URL + address);
   return page;
+}
+
+async function drag(page, title, column) {
+  const from = await card(page, title).boundingBox();
+  const to = await page.locator(".project-column .cards").nth(column).boundingBox();
+  await page.mouse.move(from.x + 60, from.y + 50);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 80, from.y + 60, { steps: 4 });
+  await page.mouse.move(to.x + Math.min(60, to.width / 2), to.y + 40, { steps: 12 });
+  await page.mouse.up();
 }
 
 async function choose(page, title, action) {
@@ -114,6 +125,67 @@ test("a move that could not be saved is undone and explained", async () => {
   assert.deepEqual((await columns(page))[0], ["alpha", "beta"]);
 });
 
+test("two quick moves are saved in the order they were made", async () => {
+  const page = await board(["alpha", "beta"]);
+  await page.route("**/move", async (route) => {
+    await page.waitForFunction(() => document.querySelectorAll(".project-column")[2].querySelector(".anvil-issue"));
+    await route.continue();
+  }, { times: 1 });
+  const both = answers(page, 2, "/move");
+  await choose(page, "alpha", "Done");
+  await choose(page, "alpha", "In progress");
+  await both;
+  assert.deepEqual(await kept(page), [["beta"], [], ["alpha"], []]);
+});
+
+for (const [name, act] of [["the menu", (page) => choose(page, "alpha", "Done")], ["the mouse", (page) => drag(page, "alpha", 1)]]) {
+  test(`a move with ${name} after the session ended is not shown as saved`, async () => {
+    const page = await board(["alpha", "beta"]);
+    await page.context().clearCookies();
+    await act(page);
+    await page.getByRole("alert").getByText("Not saved").waitFor();
+  });
+}
+
+test("a late refresh does not undo a move made meanwhile", async () => {
+  const page = await board(["alpha", "beta"]);
+  await card(page, "beta").getByRole("link", { name: "beta" }).click();
+  await page.locator(".anvil-side iframe").waitFor();
+  const { pathname } = new globalThis.URL(page.url());
+  const moved = saved(page, "/move");
+  const read = answers(page, 2, pathname);
+  const asked = page.waitForRequest((request) => request.resourceType() === "fetch" && request.url().endsWith(pathname));
+  await page.route((address) => address.pathname === pathname, async (route) => {
+    const response = await route.fetch();
+    await moved;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await page.locator(".anvil-side header button").click();
+  await asked;
+  await choose(page, "alpha", "Done");
+  await read;
+  assert.deepEqual(await columns(page), [["beta"], [], [], ["alpha"]]);
+  assert.deepEqual(await kept(page), [["beta"], [], [], ["alpha"]]);
+});
+
+test("bringing an item back leaves cards alone that were moved since", async () => {
+  const page = await board(["alpha", "beta", "gamma"]);
+  const removed = saved(page, "/issues/projects");
+  await choose(page, "alpha", "Remove from project");
+  await removed;
+  await card(page, "gamma").getByRole("link", { name: "gamma" }).click();
+  const read = answers(page, 1, new globalThis.URL(page.url()).pathname);
+  await page.locator(".anvil-side header button").click();
+  await read;
+  const moved = saved(page, "/move");
+  await choose(page, "beta", "Done");
+  await moved;
+  const back = saved(page, "/move");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await back;
+  assert.deepEqual(await kept(page), [["alpha", "gamma"], [], [], ["beta"]]);
+});
+
 test("a removed item can be brought back to the same place", async () => {
   const page = await board(["alpha", "beta", "gamma"]);
   const answer = saved(page, "/issues/projects");
@@ -140,7 +212,7 @@ test("a new issue is created in the column where it was typed", async () => {
   answer = saved(page, "/move");
   await page.keyboard.press("Enter");
   await answer;
-  assert.deepEqual(await kept(page), [["alpha"], ["Written <i>here</i>", "Another"], [], []]);
+  assert.deepEqual(await kept(page), [["alpha"], ["Another", "Written <i>here</i>"], [], []]);
   await page.keyboard.press("Escape");
   assert.equal(await page.locator(".anvil-new").isVisible(), false);
   assert.deepEqual(page.errors, []);
@@ -246,20 +318,20 @@ test("the project menu holds what changes the whole project, and a column is add
 test("the color of a column is a dot, also right after it is changed", async () => {
   const page = await board(["alpha"]);
   const column = page.locator(".project-column").first();
-  const dot = () => column.locator(".project-column-title").evaluate((node) => getComputedStyle(node, "::before").backgroundColor);
+  const dot = () => column.locator(".project-column-title").evaluate((node) => getComputedStyle(node, "::before").borderTopColor);
   const plain = await column.evaluate((node) => getComputedStyle(node).backgroundColor);
   await column.locator(".project-column-header .ui.dropdown").click();
   await column.getByText("Edit column", { exact: true }).first().click();
   await page.locator('dialog[open] input[name="color"]').fill("#c320f6");
   await page.locator("dialog[open] .edit-project-column-button").click();
-  await page.waitForFunction(() => getComputedStyle(document.querySelector(".project-column-title"), "::before").backgroundColor === "rgb(195, 32, 246)");
+  await page.waitForFunction(() => getComputedStyle(document.querySelector(".project-column-title"), "::before").borderTopColor === "rgb(195, 32, 246)");
   assert.equal(await page.locator("dialog[open]").count(), 0);
   assert.equal(await column.evaluate((node) => getComputedStyle(node).backgroundColor), plain);
   await column.locator(".project-column-header .ui.dropdown").click();
   await column.getByText("Edit column", { exact: true }).first().click();
   await page.locator('dialog[open] input[name="color"]').fill("");
   await page.locator("dialog[open] .edit-project-column-button").click();
-  await page.waitForFunction(() => getComputedStyle(document.querySelector(".project-column-title"), "::before").backgroundColor !== "rgb(195, 32, 246)");
+  await page.waitForFunction(() => getComputedStyle(document.querySelector(".project-column-title"), "::before").borderTopColor !== "rgb(195, 32, 246)");
   await column.locator(".project-column-header .ui.dropdown").click();
   await column.getByText("Edit column", { exact: true }).first().click();
   await page.locator('dialog[open] input[name="color"]').fill("#c320f6");
@@ -313,23 +385,17 @@ for (const [name, view] of Object.entries({ light: {}, dark: { dark: true }, pho
 
 test("a card is dragged with the mouse, also while a filter hides others", async () => {
   const page = await board(["alpha", "beta", "gamma"]);
-  const drag = async (title, column) => {
-    const from = await card(page, title).boundingBox();
-    const to = await page.locator(".project-column .cards").nth(column).boundingBox();
-    await page.mouse.move(from.x + 60, from.y + 50);
-    await page.mouse.down();
-    await page.mouse.move(from.x + 80, from.y + 60, { steps: 4 });
+  const dragged = async (title) => {
     const answer = saved(page, "/move");
-    await page.mouse.move(to.x + 60, to.y + 40, { steps: 12 });
-    await page.mouse.up();
+    await drag(page, title, 1);
     assert.equal((await answer).status(), 200);
   };
-  await drag("beta", 1);
+  await dragged("beta");
   assert.deepEqual(await kept(page), [["alpha", "gamma"], ["beta"], [], []]);
   await page.getByRole("searchbox", { name: "Filter items" }).fill("gamma");
   const left = () => page.locator(".project-column-issue-count").evaluateAll((all) => all.map((node) => `${node.dataset.left}/${node.textContent}`));
   assert.deepEqual(await left(), ["1/2", "0/1", "0/0", "0/0"]);
-  await drag("gamma", 1);
+  await dragged("gamma");
   assert.deepEqual(await left(), ["0/1", "1/2", "0/0", "0/0"]);
   const [first, second] = await kept(page);
   assert.deepEqual([first, second.toSorted()], [["alpha"], ["beta", "gamma"]]);

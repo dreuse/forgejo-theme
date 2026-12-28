@@ -7,6 +7,7 @@ export async function api(method, path, body, user = "marina") {
   const headers = { authorization: `Basic ${btoa(`${user}:${PASSWORD}`)}`, "content-type": "application/json" };
   const response = await fetch(`${URL}/api/v1${path}`, { method, headers, body: body && JSON.stringify(body) });
   if (!response.ok) throw new Error(`${method} ${path}: ${response.status}`);
+  return response.json().catch(() => null);
 }
 
 export const browser = await chromium.launch();

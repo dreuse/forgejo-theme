@@ -1,10 +1,11 @@
 {{$canWriteProject := and .CanWriteProjects (or (not .Repository) (not .Repository.IsArchived))}}
 
 {{$anvil := StringUtils.HasPrefix (ThemeName .SignedUser) "anvil"}}
-{{$anvilView := ""}}{{if $anvil}}{{range $view := StringUtils.Split "table roadmap" " "}}{{if StringUtils.Contains $.CurrentURL (printf "view=%s" $view)}}{{$anvilView = $view}}{{end}}{{end}}{{end}}
 <div class="ui container tw-max-w-full">
 	<div class="tw-flex max-sm:tw-flex-col tw-justify-between tw-items-center tw-mb-4 tw-gap-3">
+{{if $anvil}}{{template "custom/project_head" .}}{{else}}
 		<h2 class="tw-mb-0 tw-flex-1 tw-break-anywhere">{{.Project.Title}}</h2>
+{{end}}{{/* anvil */}}
 		{{if $canWriteProject}}
 {{if $anvil}}{{template "custom/project_menu" .}}{{else}}
 			<div class="ui compact mini menu">
@@ -61,13 +62,14 @@
 		{{end}}
 	</div>
 
+{{if $anvil}}{{else}}
 	<div class="content markup">{{$.Project.RenderedContent}}</div>
+{{end}}{{/* anvil */}}
 
 	<div class="divider"></div>
 </div>
 
-{{if $anvil}}{{template "custom/project_views" (dict "Page" . "View" $anvilView "CanMove" $canWriteProject)}}{{end}}
-{{if not $anvilView}}
+{{if $anvil}}{{template "custom/project_views" .}}<div class="anvil-main"><aside class="anvil-list" hidden></aside>{{template "custom/project_panes" .}}{{end}}
 <div id="project-board">
 	<div class="board {{if $canWriteProject}}sortable{{end}}"{{if $canWriteProject}} data-url="{{$.Link}}/move"{{end}}>
 		{{range .Columns}}
@@ -159,25 +161,24 @@
 							</div>
 						</div>
 					{{end}}
+{{if and $anvil $canWriteProject}}<button class="anvil-add" type="button" data-column="{{.ID}}" title="Add item" aria-label="Add item">{{svg "octicon-plus"}}</button>{{end}}
 				</div>
 				<div class="divider"{{if .Color}} style="color: {{ContrastColor .Color}} !important"{{end}}></div>
 				<div class="ui cards" data-url="{{$.Link}}/{{.ID}}" data-project="{{$.Project.ID}}" data-board="{{.ID}}" id="board_{{.ID}}">
+{{if $anvil}}{{else}}
 					{{range (index $.IssuesMap .ID)}}
 						<div class="issue-card tw-break-anywhere {{if $canWriteProject}}tw-cursor-grab{{end}}" data-issue="{{.ID}}">
-{{if $anvil}}{{template "custom/project_card" (dict "Issue" . "Page" $ "CanMove" $canWriteProject)}}{{else}}
 							{{template "repo/issue/card" (dict "Issue" . "Page" $)}}
-{{end}}{{/* anvil */}}
 						</div>
 					{{end}}
+{{end}}{{/* anvil */}}
 				</div>
-{{if and $anvil $canWriteProject}}<button class="anvil-add" type="button" data-column="{{.ID}}">{{svg "octicon-plus"}}Add item</button>{{end}}
 			</div>
 		{{end}}
 {{if and $anvil $canWriteProject}}<button class="anvil-column show-modal" type="button" data-modal="#new-project-column-item" title="{{ctx.Locale.Tr "repo.projects.column.new"}}" aria-label="{{ctx.Locale.Tr "repo.projects.column.new"}}">{{svg "octicon-plus"}}</button>{{end}}
 	</div>
 </div>
-{{end}}{{/* $anvilView */}}
-{{if $anvil}}{{template "custom/project_tools" (dict "Page" . "View" $anvilView "CanMove" $canWriteProject)}}{{end}}
+{{if $anvil}}</div>{{template "custom/project_data" .}}{{template "custom/project_tools" (dict "Page" . "CanMove" $canWriteProject)}}{{end}}
 
 {{if $canWriteProject}}
 	<div class="ui g-modal-confirm delete modal" id="delete-project">

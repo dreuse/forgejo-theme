@@ -1,8 +1,0 @@
-{{$page := .Page}}
-{{with .Issue}}
-<div class="anvil-issue" data-issue="{{.ID}}" data-repository="{{.Repo.Link}}" data-state="{{if .IsClosed}}closed{{else}}open{{end}}" data-people="{{range .Assignees}}{{.Name}}&#10;{{end}}" data-labels="{{range .Labels}}{{.Name}}&#10;{{end}}" data-milestone="{{if .MilestoneID}}{{.Milestone.Name}}{{end}}">
-	{{template "shared/issueicon" .}}
-	<a class="muted" href="{{.Link}}">{{RenderRefIssueTitle $page.Context .Title}}</a>
-	<span>{{if not $page.Repository}}{{.Repo.Name}}{{end}}#{{.Index}}</span>
-</div>
-{{end}}
