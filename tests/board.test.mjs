@@ -55,30 +55,33 @@ async function choose(page, title, action) {
 
 test("filters narrow the board, show how many are left and stay in the address", async () => {
   const page = await open(PROJECT, { user: "olga" });
-  const filters = page.getByRole("search", { name: "Filter items" });
-  await filters.getByRole("searchbox").fill("RESUME");
+  const box = page.getByRole("combobox", { name: "Filter items" });
+  const pick = (name) => page.getByRole("option", { name }).click();
+  await box.fill("RESUME");
   assert.deepEqual(await shown(page), [LONG]);
   assert.match(await page.locator(".project-column-issue-count").nth(1).evaluate((node) => getComputedStyle(node, "::before").content), /1/);
-  await filters.getByRole("searchbox").fill("#6");
-  assert.deepEqual(await shown(page), ["Home page in Spanish"]);
-  await filters.getByRole("button", { name: "Clear" }).click();
+  await page.getByRole("button", { name: "Clear" }).click();
   assert.equal((await shown(page)).length, 7);
-  await filters.getByRole("combobox", { name: "Assignee" }).selectOption("gabi");
+  await box.click();
+  await pick(/^Assignee/);
+  await pick(/gabi/);
   assert.deepEqual(await shown(page), [FIRST, "Register of dependents"]);
-  await filters.getByRole("combobox", { name: "State" }).selectOption("open");
+  await box.pressSequentially("ope");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  assert.equal(await box.inputValue(), "assignee:gabi is:open ");
   assert.deepEqual(await shown(page), [FIRST]);
   await page.reload();
   assert.deepEqual(await shown(page), [FIRST]);
-  await page.getByRole("navigation", { name: "Views" }).getByRole("link", { name: "Table" }).click();
-  await page.waitForURL(/view=table.*people=gabi|people=gabi.*view=table/);
-  assert.deepEqual(await shown(page), [FIRST]);
-  await page.getByRole("navigation", { name: "Views" }).getByRole("link", { name: "Roadmap" }).click();
-  await page.waitForURL(/view=roadmap/);
-  assert.deepEqual(await shown(page), [FIRST]);
-  await filters.getByRole("combobox", { name: "Assignee" }).selectOption({ label: "Nobody" });
-  assert.equal((await shown(page)).length, 3);
-  await filters.getByRole("searchbox").fill("nothing like it");
+  for (const view of ["Table", "Roadmap"]) {
+    await page.getByRole("navigation", { name: "Views" }).getByRole("link", { name: view }).click();
+    await page.waitForURL(new RegExp(`view=${view.toLowerCase()}`));
+    assert.deepEqual(await shown(page), [FIRST]);
+  }
+  await box.fill("nothing like it");
   assert.ok(await page.getByText("No items match these filters.").isVisible());
+  await page.goto(`${URL}${PROJECT}?people=gabi&state=open`);
+  assert.deepEqual(await shown(page), [FIRST]);
   assert.deepEqual(page.errors, []);
 });
 
@@ -110,7 +113,7 @@ test("the menu of a card moves it, also with the keyboard alone", async () => {
 
 test("a hidden card keeps its place when another one moves", async () => {
   const page = await board(["alpha", "beta", "gamma"]);
-  await page.getByRole("searchbox", { name: "Filter items" }).fill("gamma");
+  await page.getByRole("combobox", { name: "Filter items" }).fill("gamma");
   const answer = saved(page, "/move");
   await choose(page, "gamma", "Move to top");
   await answer;
@@ -313,7 +316,7 @@ test("people who may only read get no buttons that change the board", async () =
   const page = await open(PROJECT, { user: "carla" });
   assert.equal(await page.locator(".issue-card").count(), 7);
   assert.equal(await page.locator(".anvil-add, .anvil-actions-of, details.anvil-more, .anvil-new").count(), 0);
-  assert.ok(await page.getByRole("searchbox", { name: "Filter items" }).isVisible());
+  assert.ok(await page.getByRole("combobox", { name: "Filter items" }).isVisible());
 });
 
 for (const [name, view] of Object.entries({ light: {}, dark: { dark: true }, phone: { width: 390, height: 844 } })) {
@@ -344,7 +347,7 @@ test("a card is dragged with the mouse, also while a filter hides others", async
   };
   await dragged("beta");
   assert.deepEqual(await kept(page), [["alpha", "gamma"], ["beta"], [], []]);
-  await page.getByRole("searchbox", { name: "Filter items" }).fill("gamma");
+  await page.getByRole("combobox", { name: "Filter items" }).fill("gamma");
   const left = () => page.locator(".project-column-issue-count").evaluateAll((all) => all.map((node) => `${node.dataset.left}/${node.textContent}`));
   assert.deepEqual(await left(), ["1/2", "0/1", "0/0", "0/0"]);
   await dragged("gamma");

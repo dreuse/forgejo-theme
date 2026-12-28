@@ -4,17 +4,18 @@
 	<a href="{{.Link}}?view=table" data-view="table">{{svg "octicon-table"}}Table</a>
 	<a href="{{.Link}}?view=roadmap" data-view="roadmap">{{svg "octicon-project-roadmap"}}Roadmap</a>
 </nav>
-<form class="anvil-filters" role="search" aria-label="Filter items">
-	<label>{{svg "octicon-search"}}<input type="search" name="q" autocomplete="off" placeholder="Filter by title, number, label, person or field" aria-label="Filter items"></label>
-	<select name="people" autocomplete="off" aria-label="Assignee"><option value="">Assignee</option><option value="-">Nobody</option></select>
-	<select name="labels" autocomplete="off" aria-label="{{ctx.Locale.Tr "repo.issues.filter_label"}}"><option value="">{{ctx.Locale.Tr "repo.issues.filter_label"}}</option><option value="-">{{ctx.Locale.Tr "repo.issues.filter_label_select_no_label"}}</option></select>
-	<select name="milestone" autocomplete="off" aria-label="{{ctx.Locale.Tr "repo.issues.new.milestone"}}"><option value="">{{ctx.Locale.Tr "repo.issues.new.milestone"}}</option><option value="-">{{ctx.Locale.Tr "repo.issues.new.no_milestone"}}</option></select>
-	<select name="state" autocomplete="off" aria-label="State"><option value="">State</option><option value="open">{{ctx.Locale.Tr "repo.issues.open_title"}}</option><option value="closed">{{ctx.Locale.Tr "repo.issues.closed_title"}}</option></select>
-	<button type="reset" hidden>Clear</button>
+</div>
+<form class="anvil-query" role="search" aria-label="Filter items">
+	<div class="anvil-ask">
+		{{svg "octicon-search"}}
+		<div class="anvil-marks" aria-hidden="true"></div>
+		<input type="text" name="q" role="combobox" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Filter by keyword or by field" aria-label="Filter items" aria-autocomplete="list" aria-expanded="false" aria-controls="anvil-hints">
+		<button type="reset" aria-label="Clear" title="Clear" hidden>{{svg "octicon-x"}}</button>
+		<div id="anvil-hints" role="listbox" aria-label="Suggestions" hidden></div>
+	</div>
 	<button class="ui basic button" type="button" name="today" hidden>Today</button>
 	<button class="ui basic button" type="button" popovertarget="anvil-view">{{svg "octicon-sliders"}}View</button>
 </form>
-</div>
 <form class="anvil-view-menu" id="anvil-view" popover aria-label="View"></form>
 <p class="ui negative message anvil-refused" role="alert" hidden>Not saved. Reload the page and try again.</p>
 <p class="anvil-none anvil-unmatched" role="status" hidden>No items match these filters.</p>

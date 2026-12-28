@@ -3140,6 +3140,7 @@ td:is(.diff-line-commented-range, .diff-line-selected).lines-num {
   }
 }
 .page-content.projects.view-project .anvil-path ~ h2 {
+  flex: 0 1 auto;
   align-self: center;
   margin-top: 0;
   font-size: 20px;
@@ -3161,7 +3162,7 @@ td:is(.diff-line-commented-range, .diff-line-selected).lines-num {
   }
 }
 .anvil-about {
-  flex: 0 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   padding: 4px 6px;
   overflow: hidden;
@@ -3170,6 +3171,7 @@ td:is(.diff-line-commented-range, .diff-line-selected).lines-num {
   background: none;
   color: var(--color-text-light-2);
   font: inherit;
+  text-align: start;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
@@ -3255,9 +3257,6 @@ td:is(.diff-line-commented-range, .diff-line-selected).lines-num {
 .anvil-views {
   display: flex;
   clear: both;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 22px;
   margin-bottom: 12px;
   box-shadow: inset 0 -1px var(--color-secondary);
 
@@ -3288,68 +3287,143 @@ td:is(.diff-line-commented-range, .diff-line-selected).lines-num {
     color: var(--color-text);
   }
 }
-.anvil-filters {
+.anvil-query {
   display: flex;
-  flex: 1;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
   gap: 8px;
-  padding-block: 7px;
+  margin-bottom: 12px;
 
+  &[hidden],
   & [hidden] {
     display: none !important;
   }
-  & label {
-    position: relative;
-    flex: 1 1 110px;
+  & > .ui.basic.button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    min-height: 34px;
+    margin: 0;
+    padding: 0 12px;
   }
-  & label > .svg {
+}
+.anvil-ask {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  border: 1px solid var(--color-input-border);
+  border-radius: var(--border-radius);
+  background: var(--color-input-background);
+  font-size: 14px;
+  line-height: 20px;
+
+  &:focus-within {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 1px var(--color-primary);
+  }
+  & > .svg {
     position: absolute;
     inset: 8px auto auto 10px;
     color: var(--color-text-light-2);
   }
-  & input {
-    width: 100%;
+  & > :is(input, .anvil-marks) {
+    position: absolute;
+    inset: 0 34px 0 34px;
+    width: calc(100% - 68px);
     height: 32px;
-    padding: 0 10px 0 34px;
-  }
-  & :is(input, select) {
-    border: 1px solid var(--color-input-border);
-    border-radius: var(--border-radius);
-    background: var(--color-input-background);
-    color: var(--color-text);
-    font: inherit;
-    font-size: 14px;
-  }
-  & select {
-    max-width: 130px;
-    height: 32px;
-    padding: 0 6px;
-    cursor: pointer;
-  }
-  & select:has(option:not([value=""]):checked) {
-    border-color: var(--color-primary);
-    font-weight: var(--font-weight-medium);
-  }
-  & [type="reset"] {
-    height: 32px;
-    padding: 0 6px;
+    padding: 6px 0;
     border: 0;
-    background: none;
-    color: var(--color-primary);
     font: inherit;
-    font-size: 14px;
+    letter-spacing: normal;
+    line-height: 20px;
+  }
+  & > input {
+    outline: none;
+    background: none;
+    color: var(--color-text);
+  }
+  & > .anvil-marks {
+    overflow: hidden;
+    color: transparent;
+    white-space: pre;
+  }
+  & mark {
+    padding: 1px 0;
+    border-radius: 4px;
+    background: var(--color-primary-alpha-30);
+    color: transparent;
+  }
+  & > [type="reset"] {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    inset: 3px 4px auto auto;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--border-radius);
+    background: none;
+    color: var(--color-text-light-1);
     cursor: pointer;
   }
-  & .ui.basic.button {
-    display: inline-flex;
+  & > [type="reset"]:hover {
+    background: var(--color-hover);
+    color: var(--color-text);
+  }
+}
+#anvil-hints {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  width: min(380px, 100%);
+  max-height: min(420px, 60dvh);
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--color-input-border);
+  border-radius: var(--border-radius-medium);
+  background: var(--color-menu);
+  box-shadow: 0 10px 28px var(--color-shadow);
+  inset-inline-start: -1px;
+
+  & > [role="option"] {
+    display: flex;
     align-items: center;
     gap: 8px;
-    height: 32px;
     min-height: 32px;
-    margin: 0;
-    padding: 0 12px;
+    padding: 4px 8px;
+    border-radius: var(--border-radius);
+    cursor: pointer;
+  }
+  & > :is([aria-selected="true"], [role="option"]:hover) {
+    background: var(--color-hover);
+  }
+  & > [aria-selected="true"] {
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+  }
+  & span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & small {
+    flex: none;
+    max-width: 50%;
+    margin-inline-start: auto;
+    overflow: hidden;
+    color: var(--color-text-light-2);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & img {
+    flex: none;
+    border-radius: 50%;
   }
 }
 .anvil-none {
@@ -3868,21 +3942,6 @@ a.anvil-chip:hover {
     & button {
       flex: none;
       width: auto;
-    }
-  }
-  .anvil-filters {
-    flex-basis: 100%;
-
-    & label {
-      flex: 1 1 calc(100% - 110px);
-    }
-    & :is(select, [type="reset"], [name="today"]) {
-      order: 1;
-    }
-    & select {
-      flex: 1;
-      min-width: 70px;
-      padding: 0 2px;
     }
   }
 }

@@ -13,7 +13,10 @@
 		const [writes, single] = ['write', 'single'].map((name) => name in tools.dataset);
 		const panes = {board: $('#project-board'), table: $('.anvil-table'), roadmap: $('.anvil-roadmap')};
 		const {board, table, roadmap} = panes;
-		const bar = $('.anvil-filters');
+		const bar = $('.anvil-query');
+		const ask = bar.elements.q;
+		const hints = $('#anvil-hints');
+		const marks = $('.anvil-marks');
 		const list = $('.anvil-list');
 		const refused = $('.anvil-refused');
 		const viewMenu = $('#anvil-view');
@@ -21,6 +24,8 @@
 		const inOrder = new Intl.Collator(lang, {numeric: true}).compare;
 		const esc = (text) => String(text).replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt()};`);
 		const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+		const tame = (text) => plain(text).replaceAll('"', '').trim();
+		const quote = (text) => (/[\s,:"]/.test(text) ? `"${text.replaceAll('"', '')}"` : text);
 		const chunk = (flat, size) => Array.from({length: Math.floor(flat.length / size)}, (_, at) => flat.slice(at * size, (at + 1) * size));
 		const colorOf = (text) => (/^#[0-9a-f]{3,8}$/i.test(text) ? text : '');
 		const node = (html) => {
@@ -85,7 +90,6 @@
 			if (!/[&<]/.test(item.title)) return item.title;
 			return (item.name ??= new DOMParser().parseFromString(item.title, 'text/html').body.textContent);
 		};
-		const textOf = (item) => (item.text ??= plain([nameOf(item), item.place, item.place.replace(' #', '#'), item.milestone?.name ?? '', ...item.labels.map(({name}) => name), ...item.people.flatMap(({name, full}) => [name, full]), ...item.fields.values(), ...item.pulls.map(({index}) => `#${index}`)].join('\n')));
 		const describe = () => {
 			fields = new Map();
 			for (const item of items) {
@@ -141,7 +145,7 @@
 		const BUILT_IN = [['.people', words.people], ['.labels', words.labels], ['.pulls', words.pulls], ['.milestone', words.milestone], ['.tasks', 'Tasks'], ['.due', words.due]];
 		const ZOOMS = {month: 24, quarter: 8, year: 2.5};
 		const KEPT = ['list', 'group', 'zoom', 'start', 'end', 'fields'];
-		const FILTERS = ['q', 'people', 'labels', 'milestone', 'state'];
+		const FORMER = {people: 'assignee', labels: 'label', milestone: 'milestone', state: 'is'};
 		const memory = `anvil-project-${project}`;
 		const traits = () => new Map([
 			['status', {name: 'Status', of: (item) => [item.column.title], order: () => columns.map(({title}) => title)}],
@@ -173,15 +177,19 @@
 			const given = KEPT.some((name) => asked.has(name)) ? Object.fromEntries(KEPT.filter((name) => asked.has(name)).map((name) => [name, name === 'fields' ? asked.getAll(name).filter(Boolean) : asked.get(name)])) : remembered();
 			const standard = usual();
 			for (const name of KEPT) settings[name] = Object.hasOwn(given, name) && allowed[name](given[name]) ? given[name] : standard[name];
-			for (const name of [...FILTERS, 'pick', 'sort']) settings[name] = asked.get(name) ?? '';
+			for (const name of ['q', 'pick', 'sort']) settings[name] = asked.get(name) ?? '';
+			for (const [name, word] of Object.entries(FORMER)) {
+				const value = asked.get(name);
+				if (value) settings.q = `${settings.q} ${value === '-' ? `no:${word}` : `${word}:${quote(value)}`}`.trim();
+			}
 			settings.view = Object.hasOwn(panes, asked.get('view')) ? asked.get('view') : 'board';
-			for (const name of FILTERS) bar.elements[name].value = settings[name];
+			ask.value = settings.q;
 		};
 		const addressOf = (view) => {
 			const standard = usual();
 			const asked = new URLSearchParams();
 			if (view !== 'board') asked.set('view', view);
-			for (const name of [...FILTERS, 'pick', 'sort']) if (settings[name]) asked.set(name, settings[name]);
+			for (const name of ['q', 'pick', 'sort']) if (settings[name]) asked.set(name, settings[name]);
 			for (const name of KEPT) {
 				if (String(settings[name]) === String(standard[name])) continue;
 				if (name === 'fields') for (const field of settings.fields.length ? settings.fields : ['']) asked.append(name, field);
@@ -197,22 +205,84 @@
 			history.replaceState(history.state, '', address);
 		};
 
-		const CHECKS = {
-			people: (item) => item.people.map(({name}) => name), labels: (item) => item.labels.map(({name}) => name),
-			milestone: (item) => (item.milestone ? [item.milestone.name] : []), state: (item) => [item.closed ? 'closed' : 'open'],
+		const repositoryOf = (item) => item.repository.split('/').pop();
+		const textOf = (item) => {
+			const seen = `${settings.view === 'roadmap'} ${settings.fields}`;
+			if (item.seen === seen) return item.text;
+			const has = (key) => settings.view !== 'roadmap' && settings.fields.includes(key);
+			item.seen = seen;
+			return item.text = tame([
+				nameOf(item), `#${item.number}`, ...(has('.labels') ? item.labels.map(({name}) => name) : []), has('.milestone') && item.milestone ? item.milestone.name : '',
+				...(has('.pulls') ? item.pulls.map(({index}) => `#${index}`) : []), has('.due') ? dateText(item.due) : '',
+				...[...item.fields].filter(([name]) => has(name)).map(([name, value]) => (fields.get(name).kind === 'date' ? dateText(value) : value)),
+			].join('\n'));
 		};
-		const includes = (all, value) => (value === '-' ? !all.length : all.includes(value === '@me' ? me : value));
+		const STATES = {
+			open: (item) => !item.closed, closed: (item) => item.closed, issue: ({kind}) => ['open', 'closed'].includes(kind),
+			pr: ({kind}) => !['open', 'closed'].includes(kind), draft: ({kind}) => kind === 'draft', merged: ({kind}) => kind === 'merged',
+		};
+		const askable = () => {
+			const known = traits();
+			const all = new Map([['assignee', 'people'], ['label', 'labels'], ['milestone', 'milestone'], ['status', 'status'], ['repo', 'repository']].filter(([, key]) => known.has(key)).map(([word, key]) => [word, known.get(key)]));
+			all.set('is', {name: 'State', of: (item) => Object.keys(STATES).filter((name) => STATES[name](item)), order: () => Object.keys(STATES)});
+			for (const {name, counted, kind} of fields.values()) {
+				const word = [name, `field-${name}`].map((text) => tame(text).replace(/[\s:,]+/g, '-')).find((text) => text !== 'no' && !all.has(text));
+				if (word) all.set(word, {name, counted, kind, of: (item) => (item.fields.has(name) ? [item.fields.get(name)] : [])});
+			}
+			return all;
+		};
+		const countsOf = ({of}) => {
+			const counts = new Map();
+			for (const item of items) for (const value of of(item)) counts.set(value, (counts.get(value) ?? 0) + 1);
+			return counts;
+		};
+		const fullName = (name) => items.flatMap(({people}) => people).find((person) => person.name === name)?.full ?? '';
+		const readable = (word, value) => tame(word === 'assignee' ? `${value} ${fullName(value)}` : value);
+		const tokensOf = (text, all) => [...text.matchAll(/(-?)([^\s:"]+):((?:"[^"]*"?|[^\s"])*)|(?:"[^"]*"?|[^\s"])+/g)].map(({0: whole, 1: not, 2: key, 3: values, index}) => {
+			const word = key && plain(key);
+			return word && (word === 'no' || all.has(word)) ? {whole, index, not, word, values} : {whole, index};
+		});
+		const testOf = ({whole, not, word, values}, all) => {
+			if (!word) {
+				const wanted = tame(whole);
+				return wanted && ((item) => {
+					const repository = single ? '' : tame(repositoryOf(item));
+					return textOf(item).includes(wanted) || (repository && (wanted === repository || (wanted.startsWith(`${repository}#`) && `${repository}#${item.number}`.startsWith(wanted))));
+				});
+			}
+			const wanted = (values.match(/(?:"[^"]*"?|[^,"])+/g) ?? []).map(tame).filter(Boolean);
+			if (!wanted.length) return null;
+			if (word === 'no') {
+				const missing = wanted.map((name) => all.get(name)).filter(Boolean);
+				return missing.length ? (item) => missing.some(({of}) => !of(item).length) !== Boolean(not) : null;
+			}
+			const {of} = all.get(word);
+			const known = [...countsOf({of}).keys()];
+			const accepted = new Set(wanted.flatMap((value) => {
+				if (value === '@me' && word === 'assignee') return [me];
+				const same = known.filter((each) => tame(each) === value);
+				return same.length ? same : known.filter((each) => readable(word, each).includes(value));
+			}));
+			return (item) => of(item).some((value) => accepted.has(value)) !== Boolean(not);
+		};
+		const includes = (all, value) => (value === '-' ? !all.length : all.includes(value));
 		let shown = new Set();
-		const active = () => [...FILTERS, 'pick'].some((name) => settings[name]);
+		let tests = [];
+		const active = () => tests.length > 0 || Boolean(settings.pick);
 		const sorted = (trait, values) => {
 			if (trait.order) return [...new Set(trait.order())].filter((value) => values.has(value));
 			const all = [...values.keys()].sort(inOrder);
 			return trait.counted ? all.reverse() : all;
 		};
 		const choose = () => {
-			const asked = plain(settings.q.trim());
-			const checks = Object.entries(CHECKS).filter(([name]) => settings[name]);
-			const fits = items.filter((item) => (!asked || textOf(item).includes(asked)) && checks.every(([name, of]) => includes(of(item), settings[name])));
+			const all = askable();
+			const tokens = tokensOf(settings.q, all);
+			tests = tokens.map((token) => testOf(token, all)).filter(Boolean);
+			marks.innerHTML = tokens.map(({whole, index, word, values}, at) => {
+				const before = settings.q.slice(at ? tokens[at - 1].index + tokens[at - 1].whole.length : 0, index);
+				return esc(before) + (word && values ? `${esc(whole.slice(0, -values.length))}<mark>${esc(values)}</mark>` : esc(whole));
+			}).join('');
+			const fits = items.filter((item) => tests.every((test) => test(item)));
 			const trait = traits().get(settings.list);
 			if (!trait) settings.pick = '';
 			shown = new Set(settings.pick ? fits.filter((item) => includes(trait.of(item), settings.pick)) : fits);
@@ -544,7 +614,7 @@
 			bar.hidden = !items.length;
 			$('.anvil-without').hidden = items.length > 0 || view === 'board';
 			$('.anvil-unmatched').hidden = shown.size > 0 || !active();
-			$('[type=reset]', bar).hidden = !active();
+			$('[type=reset]', bar).hidden = !settings.q;
 			bar.elements.today.hidden = view !== 'roadmap';
 			for (const tab of $$('.anvil-views nav a')) {
 				tab.dataset.view === view ? tab.ariaCurrent = 'page' : tab.removeAttribute('aria-current');
@@ -563,27 +633,19 @@
 			render();
 			history[history_](null, '', addressOf(settings.view));
 		};
-		const offer = () => {
-			for (const name of ['people', 'labels', 'milestone']) {
-				const select = bar.elements[name];
-				const names = [...new Set(items.flatMap(CHECKS[name]))].sort(inOrder);
-				select.replaceChildren(...[...select.options].slice(0, 2), ...(name === 'people' && names.includes(me) ? [new Option('Me', '@me')] : []), ...names.map((value) => new Option(value, value)));
-				if (settings[name] && ![...select.options].some(({value}) => value === settings[name])) select.append(new Option(settings[name], settings[name]));
-				select.hidden = !names.length;
-				select.value = settings[name];
-			}
-		};
 		const main = $('.anvil-main');
 		const start = () => {
 			read();
-			offer();
 			render();
 		};
 		start();
 		main.style.setProperty('--anvil-top', `${Math.round(main.getBoundingClientRect().top + scrollY) + 16}px`);
 		if (settings.view !== 'board') render();
 		if (KEPT.some((name) => String(settings[name]) !== String(usual()[name]))) history.replaceState(null, '', addressOf(settings.view));
-		addEventListener('popstate', start);
+		addEventListener('popstate', () => {
+			hush();
+			start();
+		});
 
 		$('.anvil-views nav').addEventListener('click', (event) => {
 			const tab = event.target.closest('a');
@@ -591,13 +653,108 @@
 			event.preventDefault();
 			if (tab.dataset.view !== settings.view) change({view: tab.dataset.view}, 'pushState');
 		});
-		bar.addEventListener('input', () => change(Object.fromEntries(FILTERS.map((name) => [name, bar.elements[name].value]))));
+		let offers = [];
+		let chosen = -1;
+		let place;
+		const mark = (at) => {
+			chosen = at;
+			for (const [index, option] of [...hints.children].entries()) option.ariaSelected = String(index === at);
+			at < 0 ? ask.removeAttribute('aria-activedescendant') : ask.setAttribute('aria-activedescendant', hints.children[at].id);
+			hints.children[at]?.scrollIntoView({block: 'nearest'});
+		};
+		const hush = () => {
+			hints.hidden = true;
+			ask.ariaExpanded = 'false';
+			mark(-1);
+		};
+		const looks = (word, value) => {
+			if (word === 'label') return chip(value, {color: items.flatMap(({labels}) => labels).find(({name}) => name === value)?.color});
+			if (word !== 'assignee') return `<span>${esc(value)}</span>`;
+			const {name, full, face} = items.flatMap(({people}) => people).find((person) => person.name === value);
+			return `<img src="${esc(face)}" width="20" height="20" alt=""><span>${esc(name)}</span><small>${esc(full)}</small>`;
+		};
+		const writing = () => {
+			const at = ask.selectionStart;
+			const before = ask.value.slice(0, at);
+			const from = /^(?:(?:"[^"]*"|[^\s"])*\s)*/.exec(before)[0].length;
+			const [part, not, key, values] = /^(-?)(?:([^\s:"]+):)?([^]*)$/.exec(before.slice(from));
+			const last = from + /^(?:(?:"[^"]*"|[^,"])*,)*/.exec(part)[0].length;
+			const [whole] = /^(?:"[^"]*"|[^\s,"])*/.exec(ask.value.slice(last));
+			const to = part ? Math.max(at, last + whole.length) : at;
+			const [name] = /^-?[^\s:"]+:/.exec(ask.value.slice(from, to)) ?? [];
+			return {part, not, key, values, at, from, to, named: part && name ? from + name.length : to};
+		};
+		const offersFor = ({part, not, key, values}) => {
+			const all = askable();
+			const word = key && plain(key);
+			const fitting = (name, typed) => [...sorted(all.get(name), countsOf(all.get(name)))].filter((value) => readable(name, value).includes(typed));
+			const lacking = () => [...all].filter(([, {of}]) => items.some((item) => !of(item).length) && items.some((item) => of(item).length));
+			if (word === 'no') return lacking().filter(([name]) => name.startsWith(tame(values))).map(([name, trait]) => ({html: `<span>No ${esc(trait.name)}</span>`, text: `${not}no:${name} `}));
+			if (all.has(word)) {
+				const done = /^(?:(?:"[^"]*"|[^,"])*,)*/.exec(values)[0];
+				const typed = tame(values.slice(done.length));
+				const start = `${not}${word}:${done}`;
+				const found = fitting(word, typed).slice(0, 50).map((value) => ({html: looks(word, value), text: `${start}${quote(value)} `}));
+				if (word === 'assignee' && 'me'.startsWith(typed.replace('@', '')) && fitting(word, '').includes(me)) found.unshift({html: '<span>Me</span>', text: `${start}@me `});
+				if (!typed && !done && !not && lacking().some(([name]) => name === word)) found.push({html: `<span>No ${esc(all.get(word).name)}</span>`, text: `no:${word} `});
+				return found;
+			}
+			const typed = tame(part.slice(not.length));
+			const named = [...all].filter(([name, trait]) => (name.includes(typed) || tame(trait.name).includes(typed)) && items.some((item) => trait.of(item).length)).map(([name, trait]) => ({html: `<span>${esc(trait.name)}</span><small>${esc(name)}:</small>`, text: `${not}${name}:`, more: true}));
+			if (typed.length < 2) return named;
+			return [...named, ...[...all].filter(([, {kind = 'text'}]) => kind === 'text').flatMap(([name, trait]) => fitting(name, typed).slice(0, 4).map((value) => ({html: `${looks(name, value)}<small>${esc(trait.name)}</small>`, text: `${not}${name}:${quote(value)} `})))].slice(0, 10);
+		};
+		const suggest = () => {
+			place = writing();
+			offers = offersFor(place);
+			if (!offers.length) return hush();
+			hints.innerHTML = offers.map(({html}, at) => `<div role="option" id="anvil-hint-${at}">${html}</div>`).join('');
+			hints.hidden = false;
+			hints.scrollTop = 0;
+			ask.ariaExpanded = 'true';
+			mark(-1);
+		};
+		const take = ({text, more}) => {
+			const rest = ask.value.slice(more ? place.named : place.to);
+			const joined = rest.startsWith(',') ? text.trimEnd() : text;
+			const gap = more && !rest.startsWith('"') && /^\S/.test(rest) && place.named === place.to ? ' ' : '';
+			ask.value = ask.value.slice(0, place.from) + joined + gap + (joined.endsWith(' ') ? rest.trimStart() : rest);
+			ask.setSelectionRange(place.from + joined.length, place.from + joined.length);
+			change({q: ask.value});
+			more ? suggest() : hush();
+		};
+		const follow = () => marks.scrollLeft = ask.scrollLeft;
+		for (const name of ['scroll', 'keyup', 'click', 'select']) ask.addEventListener(name, follow);
+		ask.addEventListener('input', () => {
+			change({q: ask.value});
+			suggest();
+			follow();
+		});
+		ask.addEventListener('click', suggest);
+		ask.addEventListener('blur', hush);
+		ask.addEventListener('keydown', (event) => {
+			if (event.isComposing) return;
+			const step = {ArrowDown: 1, ArrowUp: -1}[event.key];
+			if (step) {
+				event.preventDefault();
+				if (hints.hidden || ask.selectionStart !== place.at) suggest();
+				if (offers.length) mark(chosen < 0 && step < 0 ? offers.length - 1 : (chosen + step + offers.length) % offers.length);
+			} else if (['Enter', 'Tab'].includes(event.key) && !event.shiftKey && chosen >= 0) {
+				event.preventDefault();
+				take(offers[chosen]);
+			} else if (['Enter', 'Escape'].includes(event.key)) hush();
+		});
+		hints.addEventListener('mousedown', (event) => event.preventDefault());
+		hints.addEventListener('click', (event) => {
+			const option = event.target.closest('[role=option]');
+			if (option) take(offers[[...hints.children].indexOf(option)]);
+		});
 		bar.addEventListener('submit', (event) => event.preventDefault());
 		bar.addEventListener('reset', (event) => {
 			event.preventDefault();
-			for (const name of FILTERS) bar.elements[name].value = '';
-			change(Object.fromEntries([...FILTERS, 'pick'].map((name) => [name, ''])));
-			bar.elements.q.focus();
+			ask.value = '';
+			change({q: ''});
+			ask.focus();
 		});
 		bar.elements.today.addEventListener('click', () => goTo(today));
 		list.addEventListener('click', (event) => {
@@ -684,7 +841,6 @@
 				const known = titles();
 				load(source);
 				if (titles() !== known) return location.reload();
-				offer();
 				return render();
 			}
 		};

@@ -193,6 +193,58 @@ test("fields written in the issues can be shown, grouped, listed and shared by a
   assert.deepEqual([...page.errors, ...other.errors], []);
 });
 
+test("the filter finds words that can be seen, and fields by name", async () => {
+  const name = `Filter ${Date.now()}`;
+  const made = await Promise.all([["Needs review", "#d9730d"], ["bug", "#cf222e"]].map(([label, color]) => api("POST", "/repos/olga/planning/labels", { name: `${label} ${name.slice(-6)}`, color }, "olga")));
+  const [review, bug] = made.map(({ id }) => id);
+  const label = made[0].name;
+  const { page, link } = await projectWith(name, [
+    { title: "Vacation days", labels: [review], assignees: ["olga"], body: TABLE(name, "Priority: P1 · Squad: Squad A · Asked by: City hall · Hours: 4 · Ticket: T-1") },
+    { title: "Payslip in English", labels: [review, bug], assignees: ["gabi"], body: TABLE(name, "Priority: P2 · Squad: Squad B · Asked by: Vacation office · Hours: 40 · Ticket: T-2") },
+    { title: "Report: \"final\" version", labels: [bug], body: TABLE(name, "Priority: P1 · Squad: Squad B · Asked by: City hall · Hours: 7 · Ticket: T-3") },
+  ]);
+  const [one, two, three] = ["Vacation days", "Payslip in English", 'Report: "final" version'];
+  await page.goto(`${URL}${link}?fields=.labels&fields=Squad`);
+  const box = page.getByRole("combobox", { name: "Filter items" });
+  for (const [text, expected] of [
+    ["vacation", [one]], ["days vacation", [one]], ['"days vacation"', []], ["needs", [one, two]], ["squad b", [two, three]], ["city", []], ["gabi", []],
+    ["report: final", [three]], ['"final" version', [three]], [`label:"${label}"`, [one, two]], [`-label:"${label}"`, [three]], ["label:needs", [one, two]], ["label:needs,bug", [one, two, three]],
+    ["label:needs label:bug", [two]], ["assignee:gabi", [two]], ["assignee:weber", [two]], ["assignee:@me", [one]], ["no:assignee", [three]], ["-no:assignee", [one, two]],
+    ["priority:p1 squad:b", [three]], ["squad:\"Squad B\" -priority:P1", [two]], ["hours:4", [one]], ["asked-by:vacation", [two]], ["is:closed", []], ["is:issue payslip", [two]],
+    ["label:", [one, two, three]], ["label:nothing", []], ["unknown:payslip", []], ["", [one, two, three]],
+  ]) {
+    await box.fill(text);
+    assert.deepEqual((await page.locator(".anvil-issue a:visible").allTextContents()).sort(), [...expected].sort(), text);
+  }
+  await page.getByRole("link", { name: "Roadmap" }).click();
+  await box.fill("squad");
+  assert.equal(await page.getByText("No items match these filters.").isVisible(), true);
+  assert.deepEqual(page.errors, []);
+});
+
+test("choosing a suggestion leaves the other filters alone", async () => {
+  const page = await open(PROJECT, { user: "olga" });
+  const box = page.getByRole("combobox", { name: "Filter items" });
+  for (const [text, option, expected] of [
+    ["resume as| is:open", /^Assignee/, "resume assignee:| is:open"],
+    ["|is:open", /^Assignee/, "assignee:| is:open"],
+    ["resume ass|ignee:gabi", /^Assignee/, "resume assignee:|gabi"],
+    ["assignee:|\"olga\" is:open", /gabi/, "assignee:gabi |is:open"],
+    ["assignee:\"ol|ga\",gabi is:open", /olga/, "assignee:olga|,gabi is:open"],
+    ["assignee:olga,ga| is:open", /gabi/, "assignee:olga,gabi |is:open"],
+    ["assignee:\"ga| is:open", /gabi/, "assignee:gabi |is:open"],
+    ["is:open -assignee:ga|", /gabi/, "is:open -assignee:gabi |"],
+  ]) {
+    await box.fill(text.replace("|", ""));
+    await page.keyboard.press("Escape");
+    await box.evaluate((node, at) => node.setSelectionRange(at, at), text.indexOf("|"));
+    await page.keyboard.press("ArrowDown");
+    await page.getByRole("option", { name: option }).click();
+    assert.equal(await box.evaluate(({ value, selectionStart: at }) => `${value.slice(0, at)}|${value.slice(at)}`), expected, text);
+  }
+  assert.deepEqual(page.errors, []);
+});
+
 test("settings that make no sense are ignored", async () => {
   const page = await open(PROJECT, { user: "olga" });
   for (const [address, stored] of [["?view=toString"], ["?view=__proto__"], ["?view=board&zoom=toString&list=constructor"], ["", "5"], ["", '"x"'], ["", "{"], ["", '{"fields":[1],"zoom":{},"group":7}']]) {
