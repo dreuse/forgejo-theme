@@ -14,19 +14,12 @@
 		<hr>
 		<span>Move to</span>
 		{{range $page.Columns}}<button type="button" value="column" data-column="{{.ID}}"><i{{if .Color}} style="background: {{.Color}}"{{end}}></i>{{.Title}}</button>{{end}}
-		<hr>
-		<button type="button" value="remove">{{svg "octicon-trash"}}Remove from project</button>
 	</div>
 	<form class="anvil-new" {{if $page.Repository}}data-repository="{{$page.RepoLink}}"{{else}}data-owner="{{$page.ContextUser.ID}}"{{end}} hidden>
 		{{if not $page.Repository}}<select name="repository" autocomplete="off" aria-label="{{ctx.Locale.Tr "repository"}}" required></select>{{end}}
-		<input name="title" maxlength="255" autocomplete="off" required placeholder="New or existing title" aria-label="Title of a new or existing item">
-		<div class="anvil-found">
-			<div></div>
-			<small>An existing issue leaves its current project.</small>
-			<button type="submit">{{svg "octicon-plus"}}Create new issue</button>
-		</div>
+		<input name="title" maxlength="255" autocomplete="off" required placeholder="Title" aria-label="Title of the new issue">
+		<button type="submit">{{svg "octicon-plus"}}Create new issue</button>
 	</form>
-	<p class="anvil-undo" role="status" hidden>Item removed from the project. <button type="button">Undo</button></p>
 	{{end}}
 </div>
 {{template "custom/project_script" .}}

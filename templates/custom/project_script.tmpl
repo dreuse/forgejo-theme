@@ -768,27 +768,6 @@
 
 		const menu = $('.anvil-item-menu', tools);
 		if (!menu) return;
-		const assign = (repository, issue, id) => send(`${repository}/issues/projects`, new URLSearchParams({issue_ids: issue, id}));
-		const undo = $('.anvil-undo', tools);
-		const remove = async (item) => {
-			const {column, repository, id} = item;
-			const before = column.items.map((other) => other.id);
-			if (!await assign(repository, id, 0)) return;
-			const now = byId.get(id);
-			if (now) now.column.items.splice(now.column.items.indexOf(now), 1);
-			items = columns.flatMap((each) => each.items);
-			byId.delete(id);
-			render();
-			undo.hidden = false;
-			$('button', undo).onclick = async () => {
-				if (!await assign(repository, id, project)) return;
-				undo.hidden = true;
-				const now = columns.find((each) => each.id === column.id);
-				const present = now.items.map((other) => other.id);
-				await save(now, [...before.filter((other) => other === id || present.includes(other)), ...present.filter((other) => !before.includes(other))].map((other) => ({id: other})));
-				await refresh();
-			};
-		};
 
 		let current;
 		board.addEventListener('click', (event) => {
@@ -808,20 +787,17 @@
 			menu.hidePopover();
 			if (!item) return;
 			if (button.value === 'link') return navigator.clipboard.writeText(new URL(item.path, location).href);
-			if (button.value === 'remove') return remove(item);
 			await move(item, columns.find(({id}) => id === Number(button.dataset.column)) ?? item.column, button.value === 'top');
 			actionsOf(item)?.focus();
 		});
 
 		const form = $('.anvil-new', tools);
 		const {title, repository: choice} = form.elements;
-		const found = $('.anvil-found > div', form);
 		const repository = () => choice?.value ?? form.dataset.repository;
 		const target = () => columns.find(({id}) => id === Number(form.dataset.column));
 		const putAway = () => {
 			form.hidden = true;
 			title.value = '';
-			found.replaceChildren();
 		};
 		const seat = async (test) => {
 			await refresh();
@@ -831,7 +807,6 @@
 				holderOf(target()).scrollTop = 0;
 			}
 			title.value = '';
-			found.replaceChildren();
 			title.focus();
 		};
 		const busy = async (work) => {
@@ -856,26 +831,8 @@
 			choice.value = items[0]?.repository ?? choice.value;
 			if (!choice.value) choice.selectedIndex = 0;
 		});
-		let typed;
-		form.addEventListener('input', () => {
-			clearTimeout(typed);
-			const asking = title.value.trim();
-			if (asking.length < 2) return found.replaceChildren();
-			typed = setTimeout(async () => {
-				const answer = await fetch(`${repository()}/issues/search?${new URLSearchParams({q: asking, state: 'open', limit: 10})}`).catch(() => null);
-				if (!answer?.ok || title.value.trim() !== asking) return;
-				found.replaceChildren(...(await answer.json()).filter(({id}) => !byId.has(id)).slice(0, 5).map(({id, number, title: name}) => {
-					const button = Object.assign(document.createElement('button'), {type: 'button', textContent: `#${number} ${name}`});
-					button.addEventListener('click', () => busy(async () => {
-						if (await assign(repository(), id, project)) await seat((item) => item.id === id);
-					}));
-					return button;
-				}));
-			}, 250);
-		});
 		form.addEventListener('submit', (event) => {
 			event.preventDefault();
-			clearTimeout(typed);
 			busy(async () => {
 				const answer = await send(`${repository()}/issues/new`, new URLSearchParams({title: title.value, project_id: project}));
 				if (!answer) return;

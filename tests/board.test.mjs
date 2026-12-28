@@ -168,38 +168,6 @@ test("a late refresh does not undo a move made meanwhile", async () => {
   assert.deepEqual(await kept(page), [["beta"], [], [], ["alpha"]]);
 });
 
-test("bringing an item back leaves cards alone that were moved since", async () => {
-  const page = await board(["alpha", "beta", "gamma"]);
-  const removed = saved(page, "/issues/projects");
-  await choose(page, "alpha", "Remove from project");
-  await removed;
-  await card(page, "gamma").getByRole("link", { name: "gamma" }).click();
-  const read = answers(page, 1, new globalThis.URL(page.url()).pathname);
-  await page.locator(".anvil-side header button").click();
-  await read;
-  const moved = saved(page, "/move");
-  await choose(page, "beta", "Done");
-  await moved;
-  const back = saved(page, "/move");
-  await page.getByRole("button", { name: "Undo" }).click();
-  await back;
-  assert.deepEqual(await kept(page), [["alpha", "gamma"], [], [], ["beta"]]);
-});
-
-test("a removed item can be brought back to the same place", async () => {
-  const page = await board(["alpha", "beta", "gamma"]);
-  const answer = saved(page, "/issues/projects");
-  await choose(page, "beta", "Remove from project");
-  await answer;
-  assert.deepEqual((await kept(page))[0], ["alpha", "gamma"]);
-  const back = saved(page, "/move");
-  await page.getByRole("button", { name: "Undo" }).click();
-  await back;
-  assert.deepEqual((await kept(page))[0], ["alpha", "beta", "gamma"]);
-  await page.waitForFunction(() => document.querySelectorAll(".anvil-issue").length === 3);
-  assert.equal(await page.getByRole("button", { name: "Undo" }).isVisible(), false);
-});
-
 test("a new issue is created in the column where it was typed", async () => {
   const page = await board(["alpha"]);
   await page.locator(".project-column").nth(1).getByRole("button", { name: "Add item" }).click();
@@ -216,22 +184,6 @@ test("a new issue is created in the column where it was typed", async () => {
   await page.keyboard.press("Escape");
   assert.equal(await page.locator(".anvil-new").isVisible(), false);
   assert.deepEqual(page.errors, []);
-});
-
-test("an existing issue is found by its title and added", async () => {
-  const title = `Existing ${Date.now()}`;
-  const page = await board(["alpha"]);
-  await page.evaluate(async (name) => {
-    await fetch("/olga/planning/issues/new", { method: "POST", body: new URLSearchParams({ title: name }) });
-    const found = async () => (await (await fetch(`/olga/planning/issues/search?${new URLSearchParams({ q: name })}`)).json()).length;
-    while (!await found()) await new Promise((next) => setTimeout(next, 200));
-  }, title);
-  await page.locator(".project-column").nth(2).getByRole("button", { name: "Add item" }).click();
-  await page.keyboard.type(title);
-  const answer = saved(page, "/move");
-  await page.locator(".anvil-found").getByRole("button", { name: new RegExp(title) }).click();
-  await answer;
-  assert.deepEqual(await kept(page), [["alpha"], [], [title], []]);
 });
 
 test("a refused new issue keeps what was typed", async () => {
