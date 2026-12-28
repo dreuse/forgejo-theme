@@ -85,6 +85,12 @@
 			people: 'People',
 			code: 'Code',
 			inCode: (name) => `Search the code of ${name}`,
+			selected: (count) => `${count} selected`,
+			notices: (count, view, paged) => `${count} ${view}${paged ? ' on this page' : ''}`,
+			noPinned: 'Nothing is pinned.',
+			noNotice: 'No notification matches.',
+			noReasons: 'The reasons did not load. Reload the page to try again.',
+			notChanged: (count) => `${count} did not change. Try again.`,
 		};
 		const base = window.config.appSubUrl;
 		const sidebar = document.querySelector('.anvil-recent');
@@ -398,6 +404,156 @@
 				if (target.matches('.issue-checkbox-all')) for (const other of document.querySelectorAll('.issue-checkbox')) other.checked = target.checked;
 				if (target.matches('.issue-checkbox-all, .issue-checkbox')) syncSelection();
 			});
+		}
+		const notices = document.getElementById('anvil-notices');
+		if (notices) {
+			const PAGE = 100;
+			const SEARCH_PAGE = 50;
+			const STATUS = {unread: '1', read: '2', pinned: '3'};
+			const params = new URLSearchParams(location.search);
+			const view = params.get('q') in STATUS ? params.get('q') : 'unread';
+			const seek = notices.querySelector('.anvil-seek input');
+			const bar = notices.querySelector('.anvil-bar');
+			const all = bar.querySelector('input');
+			const reasons = [...notices.querySelectorAll('[data-why]')];
+			const shelves = notices.querySelector('nav > div');
+			const filter = {why: params.get('why') ?? '', repository: params.get('repository') ?? '', words: ''};
+			const chosen = new Set();
+			const known = {};
+			let problem = '';
+			let lost = '';
+
+			const plain = (words) => words.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+			const current = () => document.getElementById('notification_div');
+			const rows = () => [...notices.querySelectorAll('.notifications-item')].filter((row) => row.dataset.status === STATUS[view]);
+			const because = (row, why) => why === 'mine' ? 'mine' in row.dataset : known[why]?.has(row.dataset.thread) ?? false;
+			const matches = (row, {why, repository, words}) => (!why || because(row, why)) && (!repository || row.dataset.repository === repository) && plain(row.querySelector('.notifications-link').textContent).includes(plain(words));
+			const visible = () => rows().filter((row) => matches(row, filter));
+			const remember = () => {
+				for (const name of ['why', 'repository']) filter[name] ? params.set(name, filter[name]) : params.delete(name);
+				history.replaceState(history.state, '', `?${params}`);
+			};
+			const press = (button, name, value) => {
+				button.setAttribute('aria-pressed', filter[name] === value);
+				button.lastElementChild.textContent = rows().filter((row) => matches(row, {...filter, [name]: value})).length;
+			};
+			const drawShelves = () => {
+				const names = [...new Set([...rows().map((row) => row.dataset.repository), filter.repository].filter(Boolean))].sort();
+				const shown = [...shelves.children].map((button) => button.title);
+				if (names.join() !== shown.join()) {
+					shelves.replaceChildren(...names.map((name) => element('button', {type: 'button', title: name}, window.anvilTile(name), element('span', {}, short(name)), element('span', {}))));
+				}
+				for (const button of shelves.children) press(button, 'repository', button.title);
+			};
+			const drawNotices = () => {
+				const shown = visible();
+				const ids = new Set(shown.map((row) => row.dataset.id));
+				for (const id of chosen) if (!ids.has(id)) chosen.delete(id);
+				for (const row of notices.querySelectorAll('.notifications-item')) {
+					row.hidden = !ids.has(row.dataset.id);
+					row.querySelector('input').checked = chosen.has(row.dataset.id);
+					const reason = reasons.find(({dataset}) => because(row, dataset.why));
+					row.querySelector('.anvil-why').replaceChildren(...reason ? [...reason.children].slice(0, 2).map((node) => node.cloneNode(true)) : []);
+				}
+				for (const reason of reasons) press(reason, 'why', reason.dataset.why);
+				drawShelves();
+				const unread = Number(current().dataset.unread);
+				notices.querySelector('.notifications-unread-count').textContent = unread;
+				if (view !== 'read') notices.querySelector('[data-view="pinned"] span:last-child').textContent = notices.querySelectorAll(`.notifications-item[data-status="${STATUS.pinned}"]`).length;
+				const filtered = filter.why || filter.repository || filter.words;
+				notices.querySelector('.anvil-purge').hidden = view !== 'unread' || filtered || !unread;
+				const none = notices.querySelector('.anvil-none');
+				none.hidden = shown.length > 0;
+				if (filtered) none.textContent = text.noNotice;
+				else if (view === 'pinned') none.textContent = text.noPinned;
+				all.checked = chosen.size > 0 && chosen.size === shown.length;
+				all.indeterminate = chosen.size > 0 && chosen.size < shown.length;
+				all.disabled = !shown.length;
+				bar.querySelector('[role="status"]').textContent = problem || lost || (chosen.size ? text.selected(chosen.size) : text.notices(shown.length, view, notices.querySelector('.page.buttons')));
+				for (const button of bar.querySelectorAll('button')) button.hidden = !chosen.size || button.value === view;
+			};
+			const learn = async () => {
+				const dates = [...notices.querySelectorAll('.notifications-item[data-thread] relative-time')].map((time) => Date.parse(time.getAttribute('datetime')));
+				if (!dates.length) return;
+				const since = new Date(Math.min(...dates)).toISOString();
+				await Promise.all(reasons.map(({dataset}) => dataset.why).filter((why) => why !== 'mine').map(async (why) => {
+					const found = new Set();
+					let total = 1;
+					for (let page = 1; (page - 1) * SEARCH_PAGE < total; page++) {
+						const response = await load(`/issues/search?${why}=true&state=all&sort=recentupdate&limit=${SEARCH_PAGE}&page=${page}&since=${since}`);
+						total = Number(response.headers.get('x-total-count'));
+						for (const {number, repository: {full_name: name}} of await response.json()) found.add(`${name}#${number}`);
+					}
+					known[why] = found;
+				}));
+			};
+			const explain = async () => {
+				drawNotices();
+				lost = await learn().then(() => '', () => text.noReasons);
+				drawNotices();
+			};
+			const reload = async () => {
+				const page = new DOMParser().parseFromString(await (await load(`/notifications?${params}&div-only=true`)).text(), 'text/html');
+				const fresh = document.adoptNode(page.getElementById('notification_div'));
+				for (const count of document.querySelectorAll('.notification_count')) {
+					count.textContent = fresh.dataset.unread;
+					count.classList.toggle('tw-hidden', fresh.dataset.unread === '0');
+				}
+				current().replaceWith(fresh);
+				drawNotices();
+			};
+			const change = async (ids, status) => {
+				const send = async (id) => {
+					const body = new URLSearchParams({notification_id: id, status});
+					const {type} = await fetch(`${base}/notifications/status`, {method: 'POST', body, redirect: 'manual', signal: AbortSignal.timeout(10000)}).catch(() => ({}));
+					return type === 'opaqueredirect';
+				};
+				let failed = 0;
+				notices.ariaBusy = 'true';
+				for (let start = 0; start < ids.length; start += 10) {
+					const done = await Promise.all(ids.slice(start, start + 10).map(send));
+					failed += done.filter((ok) => !ok).length;
+				}
+				problem = failed ? text.notChanged(failed) : '';
+				await reload().catch(() => location.reload());
+				notices.ariaBusy = null;
+			};
+
+			notices.querySelector(`[data-view="${view}"]`).setAttribute('aria-current', 'page');
+			notices.addEventListener('click', ({target}) => {
+				const button = target.closest('button[type="button"]');
+				if (!button) return;
+				if (bar.contains(button)) return change([...chosen], button.value).then(() => all.focus());
+				const [name, value] = button.dataset.why ? ['why', button.dataset.why] : ['repository', button.title];
+				filter[name] = filter[name] === value ? '' : value;
+				remember();
+				drawNotices();
+			});
+			notices.addEventListener('submit', (event) => {
+				const row = event.target.closest('.notifications-item');
+				if (!row) return;
+				event.preventDefault();
+				const place = visible().indexOf(row);
+				change([row.dataset.id], new FormData(event.target).get('status')).then(() => (visible().at(place) ?? visible().at(-1))?.querySelector('.notifications-link').focus());
+			});
+			notices.addEventListener('change', ({target}) => {
+				if (target.type !== 'checkbox') return;
+				problem = '';
+				const ids = target === all ? visible().map((row) => row.dataset.id) : [target.closest('.notifications-item').dataset.id];
+				for (const id of ids) target.checked ? chosen.add(id) : chosen.delete(id);
+				drawNotices();
+			});
+			seek.addEventListener('input', () => {
+				filter.words = seek.value.trim();
+				drawNotices();
+			});
+			new MutationObserver(explain).observe(current().parentElement, {childList: true});
+			const complete = params.has('perPage') || !current().querySelector('.page.buttons');
+			params.set('q', view);
+			params.set('perPage', PAGE);
+			remember();
+			if (complete) explain();
+			else reload().catch(explain);
 		}
 		const change = document.querySelector('form[action$="/settings/avatar"]');
 		if (change) {

@@ -1,0 +1,44 @@
+{{template "base/head" .}}
+{{if StringUtils.HasPrefix (ThemeName .SignedUser) "anvil"}}
+<div role="main" aria-label="{{.Title}}" class="page-content anvil-page" id="anvil-notices">
+	<div class="ui container">
+		<header class="anvil-top">
+			<h1>{{.Title}}</h1>
+			<div class="button-row">
+				<a class="secondary button" href="{{AppSubUrl}}/notifications/subscriptions">{{ctx.Locale.Tr "notification.subscriptions"}}</a>
+				<form class="anvil-purge" action="{{AppSubUrl}}/notifications/purge" method="post">
+					<button class="secondary button">{{svg "octicon-checklist"}} {{ctx.Locale.Tr "notification.mark_all_as_read"}}</button>
+				</form>
+			</div>
+		</header>
+		<div class="flex-container">
+			<nav class="flex-container-nav anvil-repos" aria-label="Filters">
+				<a href="?q=unread" data-view="unread">{{svg "octicon-bell"}}<span>{{ctx.Locale.Tr "notification.unread"}}</span><span class="notifications-unread-count"></span></a>
+				<a href="?q=pinned" data-view="pinned">{{svg "octicon-pin"}}<span>Pinned</span><span></span></a>
+				<a href="?q=read" data-view="read">{{svg "octicon-check"}}<span>{{ctx.Locale.Tr "notification.read"}}</span></a>
+				<h2>Why you got it</h2>
+				<button type="button" data-why="review_requested">{{svg "octicon-eye"}}<span>Review requested</span><span></span></button>
+				<button type="button" data-why="assigned">{{svg "octicon-person"}}<span>Assigned</span><span></span></button>
+				<button type="button" data-why="mentioned">{{svg "octicon-mention"}}<span>Mentioned</span><span></span></button>
+				<button type="button" data-why="mine">{{svg "octicon-pencil"}}<span>Opened by you</span><span></span></button>
+				<h2>{{ctx.Locale.Tr "user.repositories"}}</h2>
+				<div></div>
+			</nav>
+			<div class="flex-container-main content">
+				<label class="anvil-seek">{{svg "octicon-search"}}<input type="search" placeholder="Search notifications" aria-label="Search notifications" autocomplete="off"></label>
+				<div class="anvil-bar">
+					<input type="checkbox" aria-label="Select all">
+					<span role="status"></span>
+					<button class="secondary button" type="button" value="read">{{ctx.Locale.Tr "notification.mark_as_read"}}</button>
+					<button class="secondary button" type="button" value="unread">{{ctx.Locale.Tr "notification.mark_as_unread"}}</button>
+					<button class="secondary button" type="button" value="pinned">Pin</button>
+				</div>
+				{{template "user/notification/notification_div" .}}
+			</div>
+		</div>
+	</div>
+</div>
+{{else}}
+{{template "user/notification/notification_div" .}}
+{{end}}
+{{template "base/footer" .}}

@@ -16,6 +16,8 @@ for (const [path, stock] of [
   ["templates/user/dashboard/issues.tmpl", (lines) => lines.slice(1, -1)],
   ["templates/user/dashboard/milestones.tmpl", (lines) => lines.slice(1, -1)],
   ["templates/repo/actions/list_inner.tmpl", (lines) => lines],
+  ["templates/user/notification/notification.tmpl", (lines) => lines.slice(1, -1)],
+  ["templates/user/notification/notification_div.tmpl", (lines) => lines],
 ]) {
   test(`other themes get Forgejo's own ${path}, word for word`, () => {
     const wanted = stock(body(path)).join("\n");

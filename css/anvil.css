@@ -4107,59 +4107,188 @@ dialog.anvil-side {
 }
 #notification_table {
   border: 1px solid var(--color-secondary);
-  border-radius: var(--border-radius);
+  border-radius: 0 0 var(--border-radius) var(--border-radius);
 
-  & > .notifications-item:last-child {
+  & > .notifications-item:nth-last-child(2) {
     border-bottom: 0;
   }
-}
-.user.notification .button-row {
-  gap: 8px;
-
-  & .primary.button {
-    gap: 7px;
-    border-color: var(--color-input-border);
-    background: var(--color-button);
-    color: var(--color-text);
+  & > .anvil-none:not([hidden]) {
+    margin: 0;
+    padding: 32px 15px;
+    color: var(--color-text-light-2);
+    text-align: center;
   }
-  & .primary.button:hover {
+}
+#anvil-notices {
+  & [hidden] {
+    display: none !important;
+  }
+  & .button-row {
+    display: flex;
+    gap: 8px;
+  }
+  & nav h2 {
+    margin: 16px 0 4px;
+    padding: 0 10px;
+    color: var(--color-text-light-2);
+    font-size: 12px;
+    font-weight: var(--font-weight-medium);
+    line-height: 18px;
+  }
+  & nav > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  & nav :is(a, button) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 34px;
+    margin: 0;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: var(--border-radius);
+    background: none;
+    color: var(--color-text);
+    font-size: 14px;
+    font-weight: var(--font-weight-normal);
+    line-height: 20px;
+    text-align: start;
+    cursor: pointer;
+  }
+  & nav :is(a, button):hover {
     background: var(--color-hover);
   }
-  & .primary.button::after {
-    content: attr(title);
+  & nav :is([aria-current], [aria-pressed="true"]) {
+    background: var(--color-active);
+    font-weight: var(--font-weight-medium);
+  }
+  & nav :is(a, button) > .svg {
+    flex: none;
+    color: var(--color-text-light-2);
+  }
+  & nav .anvil-tile {
+    flex: none;
+  }
+  & nav :is(a, button) > span:not(.anvil-tile, :last-child),
+  & nav [data-view="read"] > span {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: inherit;
+    font-size: inherit;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & nav button > span:last-child {
+    flex: none;
+    margin-inline-start: auto;
+    color: var(--color-text-light-2);
+    font-size: 13px;
+    font-weight: var(--font-weight-normal);
+  }
+  & .anvil-seek {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    margin-bottom: 12px;
+    padding: 0 12px;
+    border: 1px solid var(--color-input-border);
+    border-radius: var(--border-radius);
+    background: var(--color-input-background);
+    color: var(--color-text-light-2);
+  }
+  & .anvil-seek:focus-within {
+    border-color: var(--color-primary);
+    outline: 1px solid var(--color-primary);
+  }
+  & .anvil-seek input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: none;
+    color: var(--color-text);
+    font-size: 14px;
+  }
+  & .anvil-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-height: 50px;
+    padding: 7px 15px;
+    border: 1px solid var(--color-secondary);
+    border-bottom: 0;
+    border-radius: var(--border-radius) var(--border-radius) 0 0;
+    background: var(--color-box-header);
+  }
+  & .anvil-bar > [role="status"] {
+    flex: 1;
+    margin-inline-start: 6px;
+  }
+  &[aria-busy] .flex-container-main {
+    opacity: 0.6;
+    pointer-events: none;
   }
 }
 .notifications-item {
-  gap: 14px !important;
+  display: flex;
+  align-items: center;
+  gap: 14px;
   min-height: 60px;
-  padding: 9px 15px !important;
+  padding: 9px 15px;
   border-bottom: 1px solid var(--color-secondary);
 
+  &:has(> input:checked) {
+    background: var(--color-active);
+  }
+  & > input,
+  & > :is(.notifications-icon, .notifications-buttons, .notifications-updated) {
+    flex: none;
+  }
   & .notifications-icon {
-    align-self: center !important;
-    margin: 0 !important;
+    display: flex;
+    margin: 0;
   }
   & .notifications-icon > .svg {
     width: 18px;
     height: 18px;
   }
   & .notifications-link {
-    flex-direction: column-reverse !important;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
     gap: 2px;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   & .notifications-bottom-row {
-    padding: 0 !important;
-    font-size: 14px !important;
+    padding: 0;
+    font-size: 14px;
     font-weight: var(--font-weight-medium);
     line-height: 20px;
   }
-  & :is(.notifications-top-row, .notifications-updated) {
+  & :is(.notifications-top-row, .notifications-updated, .anvil-why) {
     display: flex;
-    gap: 4px;
+    align-items: center;
+    gap: 6px;
     margin: 0;
     color: var(--color-text-light-2);
     font-size: 13px;
     line-height: 18px;
+    white-space: nowrap;
+  }
+  & .notifications-top-row {
+    white-space: normal;
+  }
+  & .notifications-updated {
+    justify-content: flex-end;
+    min-width: 72px;
   }
   &:hover .notifications-updated {
     display: flex;
@@ -4167,7 +4296,60 @@ dialog.anvil-side {
   & .notifications-buttons {
     display: flex;
     min-width: 0;
-    padding: 0 !important;
+    padding: 0;
+  }
+  & .notifications-buttons .btn {
+    display: flex;
+    padding: 8px;
+  }
+}
+@media (hover: hover) {
+  .notifications-item:not(:hover, :focus-within) .notifications-buttons {
+    opacity: 0;
+  }
+}
+@media (max-width: 767.98px) {
+  #anvil-notices {
+    & nav.anvil-repos {
+      flex-flow: row wrap;
+      max-height: none;
+    }
+    & nav :is(a, button) {
+      width: auto;
+    }
+    & nav h2,
+    & nav > div {
+      display: none;
+    }
+  }
+  #notification_table .notifications-item {
+    display: grid;
+    grid-template: "pick icon link link link" ". . why time buttons" / auto auto minmax(0, auto) minmax(0, 1fr) auto;
+    gap: 4px 10px;
+
+    & > input {
+      grid-area: pick;
+    }
+    & .notifications-icon {
+      grid-area: icon;
+    }
+    & .notifications-link {
+      grid-area: link;
+    }
+    & .anvil-why {
+      grid-area: why;
+    }
+    & .notifications-updated {
+      grid-area: time;
+      justify-content: flex-start;
+      min-width: 0;
+    }
+    & .notifications-buttons {
+      grid-area: buttons;
+    }
+    & .anvil-why:empty + .notifications-updated {
+      grid-column: 3 / span 2;
+    }
   }
 }
 
@@ -4657,9 +4839,6 @@ dialog.anvil-side {
   }
   .page-content.organization #org-info .org-header .button-sequence {
     margin: 0;
-  }
-  .user.notification .button-row .primary.button::after {
-    content: none;
   }
   #editor-bar .switch > .item {
     padding-inline: 8px !important;
