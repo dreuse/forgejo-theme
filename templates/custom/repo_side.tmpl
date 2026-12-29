@@ -1,0 +1,104 @@
+<div class="anvil-repo" data-link="{{.RepoLink}}" data-id="{{.Repository.ID}}" data-user="{{.SignedUser.ID}}">
+	{{if and .NumReleases (.Permission.CanRead $.UnitTypeReleases)}}
+	<section data-from="releases">
+		<h2><a class="muted" href="{{.RepoLink}}/releases">{{ctx.Locale.Tr "repo.releases"}}</a><span class="ui small label">{{CountFmt .NumReleases}}</span></h2>
+		<div data-rows style="--rows: 2"></div>
+	</section>
+	{{end}}
+	{{if and .NumPackages (.Permission.CanRead $.UnitTypePackages)}}
+	<section data-from="packages">
+		<h2><a class="muted" href="{{.RepoLink}}/packages">{{ctx.Locale.Tr "packages.title"}}</a><span class="ui small label">{{CountFmt .NumPackages}}</span></h2>
+		<div data-rows style="--rows: {{if gt .NumPackages 5}}5{{else}}{{.NumPackages}}{{end}}"></div>
+	</section>
+	{{end}}
+	<section data-from="contributors" hidden>
+		<h2><a class="muted" href="{{.RepoLink}}/activity/contributors">{{ctx.Locale.Tr "repo.activity.navbar.contributors"}}</a><span class="ui small label"></span></h2>
+		<div></div>
+	</section>
+</div>
+<template id="anvil-repo-icons">{{svg "octicon-tag"}}{{svg "octicon-package"}}{{svg "octicon-book"}}{{svg "octicon-law"}}{{svg "octicon-people"}}{{svg "octicon-shield"}}</template>
+<script>
+	(() => {
+		const side = document.querySelector('.anvil-repo');
+		const summary = document.querySelector('.repository.file.list .repository-summary');
+		if (!summary) return side.remove();
+		summary.append(side);
+		const {link, id, user} = side.dataset;
+		const icons = document.getElementById('anvil-repo-icons').content;
+		const element = (tag, properties, ...children) => {
+			const node = Object.assign(document.createElement(tag), properties);
+			node.append(...children);
+			return node;
+		};
+		const entry = (href, icon, title, ...rest) => element('a', {href, title}, icons.querySelector(`.octicon-${icon}`).cloneNode(true), element('span', {}, title), ...rest);
+
+		const FILES = [
+			['Readme', 'book', /^readme(\.\w+)*$/i],
+			['License', 'law', /^(licen[cs]e|copying)(\.\w+)*$/i],
+			['Contributing', 'people', /^contributing(\.\w+)*$/i],
+			['Security', 'shield', /^security(\.\w+)*$/i],
+		];
+		const files = [...document.querySelectorAll('#repo-files-table tr.entry')].filter((row) => !row.querySelector('.octicon-file-directory-fill, .octicon-file-submodule'));
+		summary.querySelector('.repository-menu').prepend(...FILES.flatMap(([title, icon, name]) => {
+			const file = files.find((row) => name.test(row.dataset.entryname))?.querySelector('.name a');
+			if (!file) return [];
+			const item = entry(title === 'Readme' && document.getElementById('readme') ? '#readme' : file.getAttribute('href'), icon, title);
+			item.className = 'item muted anvil-file';
+			return [item];
+		}));
+
+		const PEOPLE = 12;
+		const DAY = 864e5;
+		const fill = async (from, read) => {
+			const rows = side.querySelector(`[data-from="${from}"] [data-rows]`);
+			if (!rows) return;
+			const found = await fetch(`${link}/${from === 'releases' ? 'releases/latest' : from}`, {signal: AbortSignal.timeout(10000)}).then(async (response) => {
+				return response.ok ? read(new DOMParser().parseFromString(await response.text(), 'text/html')) : [];
+			}).catch(() => []);
+			rows.replaceChildren(...found);
+			rows.hidden = !found.length;
+		};
+		const release = (page) => {
+			const title = page.querySelector('#release-list h4 a');
+			if (!title) return [];
+			const latest = element('span', {className: 'ui green label'}, 'Latest');
+			return [entry(title.getAttribute('href'), 'tag', title.textContent.trim(), latest), ...page.querySelectorAll('#release-list .time relative-time')];
+		};
+		const packages = (page) => [...page.querySelectorAll('[role="main"] .flex-list .flex-item-title > a')].slice(0, 5).map((found) => entry(found.getAttribute('href'), 'package', found.textContent.trim()));
+
+		const key = `anvil-contributors-${user}`;
+		const known = () => JSON.parse(localStorage.getItem(key) ?? '{}');
+		const count = async () => {
+			const kept = known()[id];
+			if (kept && Date.now() - kept.asked < DAY) return kept;
+			const response = await window.anvilCounted(`${link}/activity/contributors/data`);
+			if (response.status !== 200) return kept;
+			const {total, ...all} = await response.json();
+			const people = [...Map.groupBy(Object.values(all), ({login, name}) => login || name).values()].map((same) => ({
+				name: same[0].name, home: same[0].home_link, picture: same[0].avatar_link, commits: same.reduce((sum, {total_commits: commits}) => sum + commits, 0),
+			})).sort((a, b) => b.commits - a.commits || a.name.localeCompare(b.name));
+			const fresh = {asked: Date.now(), count: people.length, people: people.slice(0, PEOPLE)};
+			localStorage.setItem(key, JSON.stringify({...known(), [id]: fresh}));
+			return fresh;
+		};
+		const contributors = async () => {
+			const found = await count().catch(() => known()[id]);
+			if (!found?.count) return;
+			const section = side.querySelector('[data-from="contributors"]');
+			section.querySelector('.label').textContent = found.count;
+			section.querySelector('div').replaceChildren(...found.people.map(({name, home, picture, commits}) => {
+				const title = `${name}: ${commits} commit${commits === 1 ? '' : 's'}`;
+				return element(home ? 'a' : 'span', home ? {href: home, title} : {title}, element('img', {src: picture, alt: name, width: 32, height: 32, loading: 'lazy'}));
+			}));
+			section.hidden = false;
+		};
+
+		const load = async () => {
+			await Promise.all([fill('releases', release), fill('packages', packages)]);
+			await contributors();
+		};
+		const wide = matchMedia('(min-width: 1240px)');
+		if (wide.matches) load();
+		else wide.addEventListener('change', load, {once: true});
+	})();
+</script>

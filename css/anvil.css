@@ -6,7 +6,8 @@
   --button-padding-inline: 12px;
   --anvil-focus: #08b1f3;
   --anvil-waiting: #f2782f;
-  --anvil-width: 1200px;
+  --anvil-width: 1600px;
+  --anvil-column: clamp(248px, 20vw, 296px);
   --anvil-icon-issue-opened: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3"/><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0M1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0"/></svg>');
   --anvil-icon-check: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.75.75 0 0 1 .018-1.042.75.75 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0"/></svg>');
   --anvil-icon-search: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.749.749 0 0 1-.326 1.275.75.75 0 0 1-.734-.215ZM11.5 7a4.499 4.499 0 1 0-8.997 0A4.499 4.499 0 0 0 11.5 7"/></svg>');
@@ -1215,15 +1216,14 @@ img.anvil-tile {
 }
 @media (min-width: 1240px) {
   .repository.file.list > .ui.container:has(> .repo-description) {
-    --about: 264px;
     display: flow-root;
-    padding-inline-end: calc(var(--about) + 32px);
+    padding-inline-end: calc(var(--anvil-column) + 32px);
 
     & > :is(.repo-description, .repo-topics, .repository-summary) {
       float: inline-end;
       clear: inline-end;
-      width: var(--about);
-      margin-inline: 0 calc(-32px - var(--about)) !important;
+      width: var(--anvil-column);
+      margin-inline: 0 calc(-32px - var(--anvil-column)) !important;
     }
     & > .repo-description {
       display: block;
@@ -1233,6 +1233,7 @@ img.anvil-tile {
       content: "About";
       display: block;
       margin-bottom: 8px;
+      font-size: 16px;
       font-weight: var(--font-weight-semibold);
     }
     & > .repository-summary {
@@ -1251,7 +1252,8 @@ img.anvil-tile {
     & .repository-menu .item > svg {
       display: block;
     }
-    & #language-stats {
+    & #language-stats,
+    & .anvil-repo > section {
       padding-top: 16px;
       border-top: 1px solid var(--color-secondary);
     }
@@ -1269,6 +1271,78 @@ img.anvil-tile {
       width: 170px;
     }
   }
+}
+.anvil-repo {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 16px;
+
+  & h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 10px;
+    font-size: 16px;
+    font-weight: var(--font-weight-semibold);
+    line-height: 24px;
+  }
+  & h2 > .ui.label {
+    margin: 0;
+  }
+  & section > div {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  & [data-rows]:empty {
+    height: calc(var(--rows) * 28px - 8px);
+  }
+  & section > div > a:not(:has(> img)) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--color-text);
+    font-weight: var(--font-weight-medium);
+    line-height: 20px;
+  }
+  & section > div > a > .svg {
+    flex: none;
+    color: var(--color-text-light-2);
+  }
+  & section > div > a > span:not(.label) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & section > div > a > .label {
+    flex: none;
+    margin-inline-start: auto;
+  }
+  & relative-time {
+    margin-inline-start: 24px;
+    color: var(--color-text-light-2);
+    font-size: 13px;
+    line-height: 20px;
+  }
+  & [data-from="contributors"] > div {
+    flex-flow: row wrap;
+  }
+  & [data-from="contributors"] img {
+    display: block;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+  }
+}
+@media (max-width: 1239.98px) {
+  .anvil-repo,
+  .repository-menu .anvil-file {
+    display: none !important;
+  }
+}
+.ui.pagination.menu {
+  flex-wrap: wrap;
 }
 .repo-button-row {
   gap: 8px;
@@ -1882,12 +1956,12 @@ img.anvil-tile {
     gap: 40px;
   }
   .issue-content-left {
-    width: calc(100% - 288px);
+    width: calc(100% - var(--anvil-column) - 40px);
   }
   .issue-content-right.ui.segment {
     display: flex;
     flex-direction: column;
-    width: 248px;
+    width: var(--anvil-column);
     padding: 0;
     border: 0;
     background: none;
@@ -2606,7 +2680,7 @@ img.anvil-tile {
 }
 
 .repository.files.diff {
-  --anvil-width: 1240px;
+  --anvil-width: 100%;
 
   & .ui.pull.tabs.container {
     margin-bottom: 11px;
@@ -4397,9 +4471,6 @@ dialog.anvil-side {
   }
 }
 
-.page-content.explore {
-  --anvil-width: 1080px;
-}
 :is(.page-content.user.notification, .page-content.explore) {
   margin-top: 0 !important;
   padding-top: 24px;
@@ -4747,6 +4818,19 @@ dialog.anvil-side {
     opacity: 0;
   }
 }
+@media (hover: hover) and (min-width: 768px) {
+  .notifications-item {
+    position: relative;
+
+    &:is(:hover, :focus-within) .notifications-updated {
+      opacity: 0;
+    }
+    & .notifications-buttons {
+      position: absolute;
+      inset-inline-end: 8px;
+    }
+  }
+}
 @media (max-width: 767.98px) {
   #anvil-notices {
     & nav.anvil-repos {
@@ -5000,7 +5084,7 @@ dialog.anvil-side {
 }
 
 .flex-container.flex-container {
-  gap: 24px 56px;
+  gap: 24px 32px;
 }
 .page-content > .flex-container.flex-container {
   margin-top: 24px;
@@ -5399,7 +5483,6 @@ form input[type="checkbox"]:checked::after {
 }
 
 .anvil-page {
-  --anvil-width: 1080px;
   margin-top: 28px;
 
   & .anvil-top {
@@ -5915,7 +5998,7 @@ form input[type="checkbox"]:checked::after {
 @container (min-width: 776px) {
   .anvil-dashboard .anvil-columns {
     grid-template-rows: auto auto 1fr;
-    grid-template-columns: minmax(0, 1fr) 248px;
+    grid-template-columns: minmax(0, 1fr) var(--anvil-column);
 
     & > #anvil-repos {
       grid-area: 1 / 2 / span 3;
@@ -7234,6 +7317,16 @@ body:has(.page-content.user:is(.signin, .forgot, .reset, .activate, .link-accoun
   }
   & > .divider {
     display: none;
+  }
+}
+@media (min-width: 1240px) {
+  .organization.profile .ui.grid > .five.wide.column,
+  .user.profile .ui.grid > .four.wide.column {
+    width: calc(var(--anvil-column) + 28px) !important;
+  }
+  .organization.profile .ui.grid > .eleven.wide.column,
+  .user.profile .ui.grid > .twelve.wide.column {
+    width: calc(100% - var(--anvil-column) - 28px) !important;
   }
 }
 .anvil-org {

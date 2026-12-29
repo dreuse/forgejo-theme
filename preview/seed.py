@@ -502,6 +502,7 @@ def every_page():
     for owner in ("labs", "olga"):
         for version in ("1.0.0", "1.1.0"):
             upload(f"/api/packages/{owner}/generic/toolbox/{version}/toolbox.txt", b"package", "olga", method="PUT")
+    make("/packages/labs/generic/toolbox/-/link/tools")
     for scope in ("/user/settings", "/org/labs/settings", "/admin"):
         send(f"{scope}/applications/oauth2", application_name="Dashboard", redirect_uris="https://panel.example.com/callback", confidential_client="on")
         if scope != "/admin":

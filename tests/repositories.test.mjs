@@ -353,3 +353,21 @@ for (const [name, width] of [["tablet", 820], ["phone", 390]]) {
     await page.waitForURL((url) => url.pathname !== "/acme/payroll-api");
   });
 }
+
+test("the side column shows the latest release, the packages and who wrote most", async () => {
+  const twice = { name: "Diego", login: "diego", avatar_link: "/avatars/none", home_link: "/diego", total_commits: 2 };
+  const page = await open("/labs/tools", { user: "olga", prepare: (page) => page.route("**/activity/contributors/data", async (route) => {
+    const response = await route.fetch();
+    if (response.status() !== 200) return route.fulfill({ response });
+    await route.fulfill({ response, json: { ...await response.json(), "diego@example.com": twice, "diego@home.example.com": twice } });
+  }) });
+  const section = (name) => page.locator(`.anvil-repo [data-from="${name}"]`);
+  const release = section("releases").locator("div a");
+  assert.equal(await release.getAttribute("href"), "/labs/tools/releases/tag/v1.0");
+  assert.match(await release.innerText(), /^Version 1\s+Latest$/);
+  assert.equal(await section("releases").locator("relative-time").count(), 1);
+  assert.equal(await section("packages").locator("div a").getAttribute("href"), "/labs/-/packages/generic/toolbox/1.1.0");
+  await section("contributors").waitFor();
+  assert.deepEqual(await section("contributors").locator("div a").evaluateAll((people) => people.map(({ title }) => title)), ["Diego: 4 commits", "Olga Novak: 3 commits"]);
+  assert.deepEqual(page.errors, []);
+});

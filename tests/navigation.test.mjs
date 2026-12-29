@@ -149,10 +149,12 @@ test("the theme is chosen in the profile menu, which stays open meanwhile", asyn
   assert.equal(await dark.isVisible(), false);
   await openProfile(page);
   const menu = page.locator("#navbar details.dropdown[open] .content");
-  await menu.getByRole("button", { name: "Dark theme", exact: true }).click();
-  await page.waitForFunction(() => document.documentElement.dataset.theme === "anvil-dark");
-  await menu.getByRole("button", { name: "Same as the device", exact: true }).click();
-  await page.waitForFunction(() => document.documentElement.dataset.theme === "anvil-auto");
+  for (const [label, theme] of [["Dark theme", "anvil-dark"], ["Same as the device", "anvil-auto"]]) {
+    const saved = page.waitForResponse((response) => response.url().endsWith("/user/settings/appearance"));
+    await menu.getByRole("button", { name: label, exact: true }).click();
+    await page.waitForFunction((chosen) => document.documentElement.dataset.theme === chosen, theme);
+    await saved;
+  }
   assert.ok(await menu.isVisible());
   assert.deepEqual(page.errors, []);
 });
