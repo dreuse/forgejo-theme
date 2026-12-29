@@ -1,0 +1,105 @@
+<script>
+	(() => {
+		const AT_ONCE = 5;
+		const listOf = (page) => page.querySelector('.anvil-rows, .organization.teams .ui.attached.segment > .flex-list');
+		const rowsOf = (page) => [...listOf(page)?.querySelectorAll('.anvil-row, .flex-item:has(> .flex-item-main)') ?? []];
+		const list = listOf(document);
+		if (!list || !rowsOf(document).length) return;
+		const roster = list.closest('.anvil-roster');
+		if (!roster) {
+			const seek = document.getElementById('anvil-seek').content;
+			const adding = list.closest('.column').querySelector('.segment:has(form #search-user-box, form #search-repo-box)');
+			const place = adding ?? Object.assign(document.createElement('div'), {className: 'anvil-roster-top'});
+			if (!adding) list.before(place);
+			place.classList.add('anvil-roster-top');
+			place.prepend(seek);
+			list.after(Object.assign(document.createElement('p'), {className: 'anvil-none', role: 'status', hidden: true}));
+		}
+		const root = roster ?? list.closest('.column');
+		const seek = root.querySelector('.anvil-seek input');
+		const team = root.querySelector('[data-filter="team"]');
+		const tabs = [...root.querySelectorAll('[data-show]')];
+		const status = root.querySelector('.anvil-roster-bar [role="status"]');
+		const none = root.querySelector('.anvil-none');
+		const pager = document.querySelector('[role="main"] .page.buttons');
+		const removeButton = document.querySelector('.delete-button');
+		const params = new URLSearchParams(location.search);
+		const filter = {q: params.get('q') ?? '', show: params.get('show') ?? '', team: params.get('team') ?? ''};
+		if (!tabs.some(({dataset}) => dataset.show === filter.show)) filter.show = '';
+		if (![...team?.options ?? []].some(({value}) => value === filter.team)) filter.team = '';
+		let complete = !pager;
+		let failed = false;
+		let reading;
+
+		const plain = (words) => words.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+		const words = (row) => plain([...row.querySelectorAll('.anvil-row-name, .anvil-row-teams a, .anvil-faces > span, .flex-item-title')].map((part) => part.textContent).concat([...row.querySelectorAll('.anvil-faces a')].map(({title}) => title)).join(' '));
+		const matches = (row, {q, show, team}) => (!show || row.dataset.is.split(' ').includes(show))
+			&& (!team || row.querySelector(`[data-team="${CSS.escape(team)}"]`))
+			&& plain(q).split(/\s+/).every((word) => words(row).includes(word));
+		const active = () => filter.q.trim() || filter.show || filter.team;
+		const draw = () => {
+			const rows = rowsOf(document);
+			let shown = 0;
+			for (const row of rows) {
+				row.hidden = !matches(row, filter);
+				shown += !row.hidden;
+			}
+			for (const tab of tabs) {
+				const {show} = tab.dataset;
+				tab.setAttribute('aria-pressed', filter.show === show);
+				tab.lastElementChild.textContent = complete ? rows.filter((row) => matches(row, {...filter, show})).length : show ? '' : roster.dataset.total;
+			}
+			if (pager) pager.hidden = complete;
+			const problem = reading && !complete ? 'Searching…' : failed ? 'Only this page is filtered. The others did not load.' : '';
+			if (status) status.textContent = problem || (active() ? `${shown} shown` : '');
+			none.hidden = shown > 0 && (status || !problem);
+			none.textContent = shown || (reading && !complete) ? problem : 'Nothing matches.';
+		};
+		const read = async (page) => {
+			const asked = new URL(location.pathname, location.origin);
+			asked.searchParams.set('page', page);
+			const response = await fetch(asked, {signal: AbortSignal.timeout(10000)});
+			if (!response.ok || response.redirected) throw new Error(`${asked}: ${response.status}`);
+			const rows = rowsOf(new DOMParser().parseFromString(await response.text(), 'text/html')).map((row) => document.adoptNode(row));
+			for (const row of rows) window.anvilRevive(row, removeButton);
+			return rows;
+		};
+		const readAll = async () => {
+			const links = [...pager.querySelectorAll('a[href*="page="]')].map(({href}) => Number(new URL(href).searchParams.get('page')));
+			const here = Number(pager.querySelector('.active.item').textContent);
+			const pages = Array.from({length: Math.max(here, ...links)}, (_, index) => index + 1);
+			const found = [];
+			for (let start = 0; start < pages.length; start += AT_ONCE) {
+				found.push(...await Promise.all(pages.slice(start, start + AT_ONCE).map((page) => page === here ? rowsOf(document) : read(page))));
+			}
+			list.replaceChildren(...found.flat());
+			complete = true;
+		};
+		const apply = async () => {
+			failed = false;
+			if (complete || !active()) return draw();
+			list.ariaBusy = 'true';
+			reading ??= readAll();
+			draw();
+			await reading.catch(() => {
+				failed = true;
+				reading = undefined;
+			});
+			list.ariaBusy = null;
+			draw();
+		};
+		const change = (name, value) => {
+			filter[name] = value;
+			filter[name].trim() ? params.set(name, value.trim()) : params.delete(name);
+			if (active()) params.delete('page');
+			history.replaceState(history.state, '', params.size ? `?${params}` : location.pathname);
+			apply();
+		};
+		seek.value = filter.q;
+		if (team) team.value = filter.team;
+		seek.addEventListener('input', () => change('q', seek.value));
+		team?.addEventListener('change', () => change('team', team.value));
+		for (const tab of tabs) tab.addEventListener('click', () => change('show', tab.dataset.show));
+		window.addEventListener('pageshow', apply);
+	})();
+</script>

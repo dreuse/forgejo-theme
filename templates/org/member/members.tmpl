@@ -1,0 +1,180 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content organization members">
+	{{template "org/header" .}}
+	<div class="ui container">
+		{{template "base/alert" .}}
+
+		{{if StringUtils.HasPrefix (ThemeName .SignedUser) "anvil"}}
+		<div class="anvil-roster" data-total="{{.Page.Paginater.Total}}">
+			<div class="anvil-roster-top">
+				<label class="anvil-seek">{{svg "octicon-search"}}<input type="search" placeholder="Filter members" aria-label="Filter members" autocomplete="off"></label>
+				{{if .IsOrganizationOwner}}
+				<select aria-label="{{ctx.Locale.Tr "org.teams"}}" data-filter="team">
+					<option value="">All teams</option>
+					{{range .Teams}}{{$_ := .LoadMembers ctx}}<option value="{{.LowerName}}">{{.Name}}</option>{{end}}
+				</select>
+				<button class="primary button" id="add-org-member-button">{{svg "octicon-plus"}}{{if .AddMembersByInvitations}}{{ctx.Locale.Tr "members.invite_member"}}{{else}}{{ctx.Locale.Tr "members.add_member"}}{{end}}</button>
+				{{end}}
+			</div>
+			<div class="anvil-roster-box">
+				<div class="anvil-roster-bar">
+					<button type="button" data-show="">All<span></span></button>
+					{{if not .PublicOnly}}<button type="button" data-show="owner">Owners<span></span></button>{{end}}
+					{{if .IsOrganizationOwner}}<button type="button" data-show="unprotected">No 2FA<span></span></button>{{end}}
+					<span role="status"></span>
+				</div>
+				<div class="anvil-rows">
+					{{range .Members}}
+					{{$member := .}}
+					{{$isPublic := index $.MembersIsPublicMember .ID}}
+					{{$isOwner := and (not $.PublicOnly) (index $.MembersIsUserOrgOwner .ID)}}
+					{{$unprotected := and $.IsOrganizationOwner (not (index $.MembersTwoFaStatus .ID))}}
+					{{$isSelf := and $.SignedUser (eq $.SignedUser.ID .ID)}}
+					<div class="anvil-row" data-is="{{if $isOwner}}owner {{end}}{{if $unprotected}}unprotected{{end}}">
+						<a href="{{.HomeLink}}" tabindex="-1" aria-hidden="true">{{ctx.AvatarUtils.Avatar . 28}}</a>
+						<div class="anvil-row-name">
+							<a href="{{.HomeLink}}">{{.Name}}</a>
+							{{if .FullName}}<span class="anvil-row-more">{{.FullName}}</span>{{end}}
+							{{if $isOwner}}<span class="ui label">{{ctx.Locale.Tr "org.members.owner"}}</span>{{end}}
+							{{if $unprotected}}<span class="ui label anvil-warn">No 2FA</span>{{end}}
+							{{if and $isPublic (not $.PublicOnly)}}<span class="ui label">Visible</span>{{end}}
+						</div>
+						<div class="anvil-row-teams">
+							{{if $.IsOrganizationOwner}}{{range $team := $.Teams}}{{range $team.Members}}{{if eq .ID $member.ID}}<a href="{{$.OrgLink}}/teams/{{$team.LowerName | PathEscape}}" data-team="{{$team.LowerName}}">{{$team.Name}}</a>{{end}}{{end}}{{end}}{{end}}
+						</div>
+						{{if or $isSelf $.IsOrganizationOwner}}
+						<details class="dropdown dir-rtl">
+							<summary aria-label="Actions for {{.Name}}">{{svg "octicon-kebab-horizontal"}}</summary>
+							<div class="content">
+								<ul>
+									{{if $isPublic}}
+									<li><a class="link-action" href data-url="{{$.OrgLink}}/members/action/private?uid={{.ID}}">{{svg "octicon-eye-closed"}}{{ctx.Locale.Tr "org.members.public_helper"}}</a></li>
+									{{else}}
+									<li><a class="link-action" href data-url="{{$.OrgLink}}/members/action/public?uid={{.ID}}">{{svg "octicon-eye"}}{{ctx.Locale.Tr "org.members.private_helper"}}</a></li>
+									{{end}}
+									<li><button type="button" class="delete-button anvil-danger" data-modal-id="{{if $isSelf}}leave-organization{{else}}remove-organization-member{{end}}"
+										data-url="{{$.OrgLink}}/members/action/{{if $isSelf}}leave{{else}}remove{{end}}" data-datauid="{{.ID}}"
+										data-name="{{.DisplayName}}"
+										data-data-organization-name="{{$.Org.DisplayName}}">{{if $isSelf}}{{svg "octicon-sign-out"}}{{ctx.Locale.Tr "org.members.leave"}}{{else}}{{svg "octicon-trash"}}{{ctx.Locale.Tr "org.members.remove"}}{{end}}</button></li>
+								</ul>
+							</div>
+						</details>
+						{{end}}
+					</div>
+					{{end}}
+				</div>
+				<p class="anvil-none" {{if .Members}}hidden{{end}}>{{ctx.Locale.Tr "org.members.no_public_members"}}</p>
+			</div>
+			<button type="button" class="delete-button" hidden></button>
+		</div>
+		{{else}}
+		{{if $.IsOrganizationOwner}}
+			<div class="text right">
+				<button class="primary button" id="add-org-member-button">
+				{{svg "octicon-plus"}}
+				{{if $.AddMembersByInvitations}}
+					{{ctx.Locale.Tr "members.invite_member"}}
+				{{else}}
+					{{ctx.Locale.Tr "members.add_member"}}
+				{{end}}
+				</button>
+			</div>
+			<div class="divider"></div>
+		{{end}}
+		{{if eq (len .Members) 0}}
+			<div class="ui container">
+				<div class="empty-placeholder">
+					{{svg "octicon-person" 48}}
+					<h2>{{ctx.Locale.Tr "org.members.no_public_members"}}</h2>
+				</div>
+			</div>
+		{{else}}
+			<div class="list">
+				{{range $idx, $_ := .Members}}
+					{{if ne $idx 0}}
+						<div class="divider"></div>
+					{{end}}
+					{{$isPublic := index $.MembersIsPublicMember .ID}}
+					<a href="{{.HomeLink}}">{{ctx.AvatarUtils.Avatar . 48}}</a>
+					<div>
+						<h3>
+							{{template "shared/user/name" .}}
+							{{if not $isPublic}}
+								<span class="ui label">{{ctx.Locale.Tr "org.members.private"}}</span>
+							{{end}}
+						</h3>
+						{{if not $.PublicOnly}}
+							<div>
+								{{ctx.Locale.Tr "org.members.member_role"}}
+								<strong>{{if index $.MembersIsUserOrgOwner .ID}}{{svg "octicon-shield-lock"}} {{ctx.Locale.Tr "org.members.owner"}}{{else}}{{ctx.Locale.Tr "org.members.member"}}{{end}}</strong>
+							</div>
+							{{if $.IsOrganizationOwner}}
+							<div>
+								{{ctx.Locale.Tr "admin.users.2fa"}}
+								<strong>
+									{{if index $.MembersTwoFaStatus .ID}}
+										<span class="text green">{{svg "octicon-check"}}</span>
+									{{else}}
+										{{svg "octicon-x"}}
+									{{end}}
+								</strong>
+							</div>
+							{{end}}
+						{{end}}
+					</div>
+					<div class="actions">
+						{{if or (eq $.SignedUser.ID .ID) $.IsOrganizationOwner}}
+							{{if $isPublic}}
+								<a class="small secondary button link-action" href data-url="{{$.OrgLink}}/members/action/private?uid={{.ID}}">
+									{{svg "octicon-eye-closed"}}
+									{{ctx.Locale.Tr "org.members.public_helper"}}
+								</a>
+							{{else}}
+								<a class="small secondary button link-action" href data-url="{{$.OrgLink}}/members/action/public?uid={{.ID}}">
+									{{svg "octicon-eye"}}
+									{{ctx.Locale.Tr "org.members.private_helper"}}
+								</a>
+							{{end}}
+						{{end}}
+						{{if eq $.SignedUser.ID .ID}}
+							<button class="small danger button delete-button" data-modal-id="leave-organization"
+								data-url="{{$.OrgLink}}/members/action/leave" data-datauid="{{.ID}}"
+								data-name="{{.DisplayName}}"
+								data-data-organization-name="{{$.Org.DisplayName}}">{{ctx.Locale.Tr "org.members.leave"}}</button>
+						{{else if $.IsOrganizationOwner}}
+							<button class="small danger button delete-button" data-modal-id="remove-organization-member"
+								data-url="{{$.OrgLink}}/members/action/remove" data-datauid="{{.ID}}"
+								data-name="{{.DisplayName}}"
+								data-data-organization-name="{{$.Org.DisplayName}}">{{ctx.Locale.Tr "org.members.remove"}}</button>
+						{{end}}
+					</div>
+				{{end}}
+			</div>
+		{{end}}
+		{{end}}
+		</div>
+
+		{{template "base/paginate" .}}
+	</div>
+</div>
+<div class="ui g-modal-confirm delete modal" id="leave-organization">
+	<div class="header">
+		{{ctx.Locale.Tr "org.members.leave"}}
+	</div>
+	<div class="content">
+		<p>{{ctx.Locale.Tr "org.members.leave.detail" (`<span class="dataOrganizationName"></span>`|TrustHTML)}}</p>
+	</div>
+	{{template "base/modal_actions_confirm" .}}
+</div>
+<div class="ui g-modal-confirm delete modal" id="remove-organization-member">
+	<div class="header">
+		{{ctx.Locale.Tr "org.members.remove"}}
+	</div>
+	<div class="content">
+		<p>{{ctx.Locale.Tr "org.members.remove.detail" (`<span class="name"></span>`|TrustHTML) (`<span class="dataOrganizationName"></span>`|TrustHTML)}}</p>
+	</div>
+	{{template "base/modal_actions_confirm" .}}
+</div>
+{{template "org/member/add_org_member" .}}
+
+{{template "base/footer" .}}

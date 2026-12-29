@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { URL, browser, open } from "./browser.mjs";
+import { URL, api, browser, open } from "./browser.mjs";
 
 after(() => browser.close());
 
@@ -85,8 +85,51 @@ test("an organization without languages or topics shows only its people", async 
   assert.deepEqual(await page.locator(".anvil-org h2:visible").allTextContents().then((all) => all.map((text) => text.trim())), ["Members"]);
 });
 
-test("members stand in one frame", async () => {
-  const page = await open("/org/labs/members", { user: "olga" });
-  const style = await page.locator(".organization.members .list").evaluate((node) => getComputedStyle(node).borderTopWidth + getComputedStyle(node).borderTopLeftRadius);
-  assert.equal(style, "1px6px");
+const rows = (page) => page.locator(".anvil-row:visible");
+const show = (page, name) => page.locator(".anvil-roster-bar").getByRole("button", { name }).click();
+
+test("the members filter finds a person of the second page, and Remove there removes only that person", async () => {
+  await api("POST", "/admin/users", { username: "zulu", full_name: "Zulú Leaving", email: "zulu@example.com", password: "preview-only-1", must_change_password: false });
+  const team = (await api("GET", "/orgs/labs/teams", undefined, "olga")).find(({ name }) => name === "operators").id;
+  await api("PUT", `/teams/${team}/members/zulu`, undefined, "olga");
+  const before = (await api("GET", "/orgs/labs/members?limit=50", undefined, "olga")).map(({ login }) => login);
+  try {
+    const page = await open("/org/labs/members", { user: "olga" });
+    assert.equal(await page.locator(".anvil-row", { hasText: "zulu" }).count(), 0);
+    await page.getByLabel("Filter members").fill("zulu leaving");
+    await rows(page).filter({ hasText: "zulu" }).waitFor();
+    assert.equal(await rows(page).count(), 1);
+    await rows(page).locator("summary").click();
+    await rows(page).getByRole("button", { name: "Remove" }).click();
+    const dialog = page.locator("#remove-organization-member");
+    await dialog.getByText("Zulú Leaving").waitFor();
+    await Promise.all([page.waitForEvent("load"), dialog.locator(".ok.button, .primary.button").click()]);
+    const after = (await api("GET", "/orgs/labs/members?limit=50", undefined, "olga")).map(({ login }) => login);
+    assert.deepEqual(after, before.filter((login) => login !== "zulu"));
+  } finally {
+    await api("DELETE", "/admin/users/zulu?purge=true");
+  }
+});
+
+test("a member who is not an owner sees no two-factor state, no teams and no actions of other people", async () => {
+  const page = await open("/org/labs/members", { user: "operator01" });
+  assert.ok(await rows(page).count() > 1);
+  assert.equal(await page.locator(".anvil-warn, [data-show='unprotected'], [data-is*='unprotected'], [data-team], select[data-filter]").count(), 0);
+  assert.deepEqual(await page.locator(".anvil-row:has(details) .anvil-row-name > a").allTextContents(), ["operator01"]);
+  const teams = await open("/org/labs/teams", { user: "operator01" });
+  assert.deepEqual(await teams.locator(".anvil-row:has(details, .anvil-faces, .anvil-count) .anvil-row-name > a").allTextContents(), ["operators"]);
+});
+
+test("teams are found by the name of a member, by membership and by being empty", async () => {
+  const page = await open("/org/labs/teams", { user: "olga" });
+  const names = () => rows(page).locator(".anvil-row-name > a").allTextContents().then((all) => all.sort());
+  await show(page, "Yours");
+  const yours = await names();
+  await show(page, "Empty");
+  assert.ok((await names()).includes("archive"));
+  assert.ok(!(await names()).some((name) => yours.includes(name) || name === "operators"));
+  await show(page, "All");
+  await page.getByLabel("Filter teams").fill("zoe ultima");
+  assert.deepEqual(await names(), ["operators"]);
+  assert.deepEqual(yours.includes("Owners"), true);
 });

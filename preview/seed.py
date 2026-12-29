@@ -497,6 +497,11 @@ def every_page():
     make("/user/starred/labs/tools", method="PUT")
     make("/repos/labs/tools/forks", {"name": "tools-fork"})
     make("/orgs/labs/teams", {"name": "reviewers", "description": "The people who review.", "permission": "write", "units": ["repo.code", "repo.issues", "repo.pulls"], "includes_all_repositories": True})
+    crew = {name: make("/orgs/labs/teams", {"name": name, "permission": "read", "units": ["repo.code"], **more})["id"] for name, more in {"operators": {"description": "The people who keep the machines running."}, "archive": {}}.items()}
+    for number in range(1, 25):
+        login = f"operator{number:02}"
+        make("/admin/users", {"username": login, "full_name": "Zoé Últimá" if number == 24 else f"Operator {number}", "email": f"{login}@example.com", "password": PASSWORD, "must_change_password": False})
+        make(f"/teams/{crew['operators']}/members/{login}", method="PUT")
     make("/user/block/eva", method="PUT")
     make("/orgs/labs/block/eva", method="PUT")
     for owner in ("labs", "olga"):

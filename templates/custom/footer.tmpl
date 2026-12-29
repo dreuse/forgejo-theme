@@ -310,6 +310,15 @@
 		drawActivity();
 		window.addEventListener('load', askWaiting);
 
+		window.anvilRevive = (root, bound) => {
+			for (const button of root.querySelectorAll('.delete-button')) {
+				const [copy] = window.jQuery(bound).clone(true).removeData();
+				for (const {name} of [...copy.attributes]) copy.removeAttribute(name);
+				for (const {name, value} of button.attributes) copy.setAttribute(name, value);
+				copy.replaceChildren(...button.childNodes);
+				button.replaceWith(copy);
+			}
+		};
 		const LISTS = '.packages form ~ div, .flex-list, .milestone-list';
 		const COUNTS = ['.switch', '.anvil-tabs', '.anvil-repos'];
 		const boxOf = (page) => page.querySelector('[role="main"] form:not([action], [method="post"]) input[type="search"][name="q"]');
@@ -337,12 +346,7 @@
 				}
 			};
 			const revive = (list) => {
-				for (const button of list.querySelectorAll('.delete-button')) {
-					const [copy] = window.jQuery(removeButton).clone(true).removeData();
-					for (const {name, value} of button.attributes) copy.setAttribute(name, value);
-					copy.replaceChildren(...button.childNodes);
-					button.replaceWith(copy);
-				}
+				window.anvilRevive(list, removeButton);
 				for (const checks of list.querySelectorAll('[data-tippy="commit-statuses"]')) {
 					const {href} = checks.closest('.flex-item').querySelector('.issue-title');
 					checks.nextElementSibling.remove();
@@ -600,5 +604,9 @@
 		});
 	})();
 </script>
+{{if or .PageIsOrgMembers .PageIsOrgTeams}}
+<template id="anvil-seek"><label class="anvil-seek">{{svg "octicon-search"}}<input type="search" placeholder="{{if .PageIsOrgTeamRepos}}Filter repositories{{else}}Filter members{{end}}" aria-label="{{if .PageIsOrgTeamRepos}}Filter repositories{{else}}Filter members{{end}}" autocomplete="off"></label></template>
+{{template "custom/roster" .}}
+{{end}}
 {{if and .PageIsViewCode (not .HideRepoInfo) (not .IsEmptyRepo) (not .IsBlame)}}{{template "custom/repo_side" .}}{{end}}
 {{end}}
