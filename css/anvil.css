@@ -435,6 +435,7 @@ dialog:has(.actions > .ui.red.button) {
     transform: scaleX(-1);
   }
 }
+.anvil-organization[hidden],
 .anvil-recent:not(:has(> a)) {
   display: none !important;
 }

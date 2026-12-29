@@ -111,6 +111,16 @@ test("a long group shows five results and a way to the rest", async () => {
   await page.waitForURL((url) => url.pathname === "/issues" && url.searchParams.get("q") === "payroll");
 });
 
+test("the search finds projects of every organization", async () => {
+  const page = await open("/", { user: "olga" });
+  await page.getByRole("link", { name: "Organizations", exact: true }).waitFor();
+  await page.keyboard.press("/");
+  await box(page).fill("next months");
+  const found = finder(page).getByRole("group", { name: "Projects" }).getByRole("option");
+  await found.first().waitFor();
+  assert.match(await found.first().innerText(), /^Plan for the next months\s+labs$/);
+});
+
 test("projects the person may not see are left out without an error", async () => {
   const page = await open("/", { user: "olga" });
   const refused = page.waitForResponse((response) => response.url().includes("/acme/-/projects?state=open"));

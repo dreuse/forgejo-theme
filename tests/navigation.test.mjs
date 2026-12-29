@@ -82,14 +82,35 @@ test("company tools come from the THEME_TOOLS variable", async () => {
   ]);
 });
 
-test("the sidebar leads to the organization and its packages", async () => {
+test("the sidebar lists several organizations and follows the one you are in", async () => {
   const page = await open("/", { user: "marina" });
-  for (const [name, path] of [["Organization", "/acme"], ["Packages", "/acme/-/packages"]]) {
-    const link = page.locator("#navbar").getByRole("link", { name, exact: true });
-    await link.click();
-    await page.waitForURL(`**${path}`);
-    assert.equal(await link.getAttribute("aria-current"), "page");
-  }
+  const link = (name) => page.locator("#navbar").getByRole("link", { name, exact: true });
+  assert.equal(await link("Packages").getAttribute("href"), "/acme/-/packages");
+  await link("Organizations").click();
+  await page.waitForURL("**/explore/organizations");
+  assert.equal(await link("Organizations").getAttribute("aria-current"), "page");
+  await page.locator(".explore").getByRole("link", { name: "labs (Laboratory)" }).click();
+  await page.waitForURL("**/labs");
+  assert.equal(await link("Organizations").getAttribute("aria-current"), "page");
+  assert.equal(await link("Projects").getAttribute("href"), "/labs/-/projects");
+  await link("Packages").click();
+  await page.waitForURL("**/labs/-/packages");
+  assert.equal(await link("Packages").getAttribute("aria-current"), "page");
+  await page.goto(new URL("/labs/tools", page.url()).href);
+  assert.equal(await link("Packages").getAttribute("href"), "/labs/-/packages");
+});
+
+test("the sidebar opens the only organization directly", async () => {
+  const page = await open("/", {
+    user: "marina",
+    prepare: async (page) => {
+      await page.addInitScript(() => localStorage.clear());
+      await page.route("**/explore/organizations", (route) => route.fulfill({ contentType: "text/html", body: '<div class="explore"><div class="flex-item-title"><a href="/labs">labs</a></div></div>' }));
+    },
+  });
+  const link = page.locator('#navbar .anvil-organization[href="/labs"]');
+  await link.waitFor();
+  assert.equal(await link.innerText(), "Organization");
 });
 
 test("the sidebar leads to the projects of the whole organization", async () => {

@@ -64,7 +64,7 @@ Theme, all optional:
 
 ```sh
 THEME_TOOLS=          # links in the sidebar, such as Docs=https://docs.example.com,Chat=https://chat.example.com
-THEME_ORGANIZATION=   # organization whose projects the sidebar links to
+THEME_ORGANIZATION=   # organization the sidebar starts with, until you open another
 THEME_LOGIN_IMAGE=    # picture beside the sign-in form, such as /assets/img/login.svg
 ```
 

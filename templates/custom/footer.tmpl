@@ -149,7 +149,11 @@
 				return {href: link.getAttribute('href'), title: link.textContent.trim(), lead: icon(name), note: own === '-' ? owner : short(`${owner}/${own}`)};
 			});
 		};
-		const boards = [organization && `/${organization}/-/projects`, here && `/${here}/projects`].filter(Boolean);
+		const MOST_ORGANIZATIONS = 10;
+		const boards = () => {
+			const names = [...new Set([organization, ...window.anvilOrganizations()])].filter(Boolean).slice(0, MOST_ORGANIZATIONS);
+			return [...names.map((name) => `/${name}/-/projects`), ...here ? [`/${here}/projects`] : []];
+		};
 		const people = async (query) => {
 			const {data} = await (await load(`/user/search_candidates?q=${encodeURIComponent(query)}`)).json();
 			return data.map((person) => ({
@@ -161,7 +165,7 @@
 			{name: {{ctx.Locale.TrString "user.repositories"}}, all: '/explore/repos?q=', find: repositories},
 			{name: {{ctx.Locale.TrString "issues"}}, all: '/issues?type=your_repositories&q=', find: issues('issues')},
 			{name: {{ctx.Locale.TrString "pull_requests"}}, all: '/pulls?type=your_repositories&q=', find: issues('pulls')},
-			{name: {{ctx.Locale.TrString "user.projects"}}, all: `${boards[0]}?q=`, find: async (query) => (await Promise.all(boards.map((path) => cards(path, 'project', query)))).flat()},
+			{name: {{ctx.Locale.TrString "user.projects"}}, all: `${boards()[0]}?q=`, find: async (query) => (await Promise.all(boards().map((path) => cards(path, 'project', query)))).flat()},
 			{name: {{ctx.Locale.TrString "milestones"}}, all: '/milestones?q=', find: (query) => cards('/milestones', 'milestone', query)},
 			{name: text.people, all: '/explore/users?q=', find: people},
 			{name: text.code, find: async (query) => code === undefined ? [] : [{href: `${base}/${here}/search?q=${encodeURIComponent(query)}`, title: text.inCode(short(here)), lead: icon('code')}]},

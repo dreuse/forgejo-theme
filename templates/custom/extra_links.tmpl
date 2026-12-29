@@ -14,6 +14,9 @@
 {{end}}
 {{if and .IsSigned (not .HideNavbarLinks) (StringUtils.HasPrefix (ThemeName .SignedUser) "anvil")}}
 {{$organization := `${THEME_ORGANIZATION}`}}
+{{with .Repository}}{{with .Owner}}{{if .IsOrganization}}{{$organization = .Name}}{{end}}{{end}}{{end}}
+{{with .ContextUser}}{{if .IsOrganization}}{{$organization = .Name}}{{end}}{{end}}
+{{with .Org}}{{$organization = .Name}}{{end}}
 <button class="anvil-sidebar" type="button" value="narrow" title="Collapse sidebar" aria-label="Collapse sidebar">{{svg "octicon-sidebar-expand"}}</button>
 <button class="anvil-sidebar" type="button" value="wide" title="Expand sidebar" aria-label="Expand sidebar">{{svg "octicon-sidebar-collapse"}}</button>
 <script>
@@ -30,8 +33,8 @@
 </script>
 <a class="item anvil-find" title="Search" href="{{AppSubUrl}}/explore/repos">{{svg "octicon-search"}}Search<kbd aria-hidden="true">/</kbd></a>
 <a class="item anvil-home{{if .PageIsDashboard}} active{{end}}" title="{{ctx.Locale.Tr "home"}}" {{if .PageIsDashboard}}aria-current="page" {{end}}href="{{AppSubUrl}}/">{{svg "octicon-home"}}{{ctx.Locale.Tr "home"}}</a>
-{{if $organization}}{{$here := and .Org (not (or .PageIsDashboard .PageIsViewProjects .IsPackagesPage)) (eq .Org.Name $organization)}}<a class="item anvil-organization{{if $here}} active{{end}}" title="Organization: {{$organization}}" {{if $here}}aria-current="page" {{end}}href="{{AppSubUrl}}/{{$organization}}">{{svg "octicon-organization"}}Organization</a>{{end}}
-<a class="item anvil-all{{if .PageIsExplore}} active{{end}}" title="{{ctx.Locale.Tr "user.repositories"}}" {{if .PageIsExplore}}aria-current="page" {{end}}href="{{AppSubUrl}}/explore/repos">{{svg "octicon-repo"}}{{ctx.Locale.Tr "user.repositories"}}</a>
+{{$here := or .PageIsExploreOrganizations (and .Org (not (or .PageIsDashboard .PageIsViewProjects .IsPackagesPage)))}}<a class="item anvil-organization{{if $here}} active{{end}}" title="Organization{{if $organization}}: {{$organization}}{{end}}" {{if $here}}aria-current="page" {{end}}href="{{AppSubUrl}}/{{$organization}}"{{if not $organization}} hidden{{end}}>{{svg "octicon-organization"}}Organization</a>
+<a class="item anvil-all{{if and .PageIsExplore (not .PageIsExploreOrganizations)}} active{{end}}" title="{{ctx.Locale.Tr "user.repositories"}}" {{if and .PageIsExplore (not .PageIsExploreOrganizations)}}aria-current="page" {{end}}href="{{AppSubUrl}}/explore/repos">{{svg "octicon-repo"}}{{ctx.Locale.Tr "user.repositories"}}</a>
 {{if not .UnitIssuesGlobalDisabled}}<a class="item anvil-issues{{if .PageIsIssues}} active{{end}}" title="{{ctx.Locale.Tr "issues"}}" {{if .PageIsIssues}}aria-current="page" {{end}}href="{{AppSubUrl}}/issues?type=your_repositories">{{svg "octicon-issue-opened"}}{{ctx.Locale.Tr "issues"}}</a>{{end}}
 {{if not .UnitPullsGlobalDisabled}}<a class="item anvil-pulls{{if .PageIsPulls}} active{{end}}" title="{{ctx.Locale.Tr "pull_requests"}}" {{if .PageIsPulls}}aria-current="page" {{end}}href="{{AppSubUrl}}/pulls?type=your_repositories">{{svg "octicon-git-pull-request"}}{{ctx.Locale.Tr "pull_requests"}}</a>{{end}}
 {{if and $organization (not .UnitProjectsGlobalDisabled)}}{{$here := and .PageIsViewProjects (eq .ContextUser.Name $organization)}}<a class="item anvil-projects{{if $here}} active{{end}}" title="{{ctx.Locale.Tr "user.projects"}}" {{if $here}}aria-current="page" {{end}}href="{{AppSubUrl}}/{{$organization}}/-/projects">{{svg "octicon-project"}}{{ctx.Locale.Tr "user.projects"}}</a>{{end}}
@@ -94,8 +97,31 @@
 			localStorage.setItem(seen, Date.now());
 			window.dispatchEvent(new Event('anvil-facts'));
 		};
-		if (!localStorage.getItem(facts) || Date.now() - Number(localStorage.getItem(seen)) > 36e5) {
-			window.addEventListener('load', () => lookUp(1).catch(() => {}));
+		const organizations = `anvil-organizations-${list.dataset.user}`;
+		window.anvilOrganizations = () => JSON.parse(localStorage.getItem(organizations) ?? '[]');
+		const pointToOrganizations = () => {
+			const link = document.querySelector('.anvil-organization');
+			const names = window.anvilOrganizations();
+			if (!names.length) return;
+			const [text, path] = names.length > 1 ? ['Organizations', 'explore/organizations'] : ['Organization', names[0]];
+			link.lastChild.data = text;
+			link.title = names.length > 1 ? text : `${text}: ${path}`;
+			link.href = `${base}/${path}`;
+			link.hidden = false;
+		};
+		const lookUpOrganizations = async () => {
+			const response = await fetch(`${base}/explore/organizations`);
+			const found = new DOMParser().parseFromString(response.ok ? await response.text() : '', 'text/html');
+			const names = [...found.querySelectorAll('.explore .flex-item-title a')].map((link) => link.getAttribute('href').slice(base.length + 1));
+			localStorage.setItem(organizations, JSON.stringify(names));
+			pointToOrganizations();
+		};
+		pointToOrganizations();
+		if (!localStorage.getItem(facts) || !localStorage.getItem(organizations) || Date.now() - Number(localStorage.getItem(seen)) > 36e5) {
+			window.addEventListener('load', () => {
+				lookUp(1).catch(() => {});
+				lookUpOrganizations().catch(() => {});
+			});
 		}
 		const key = `anvil-repositories-${list.dataset.user}`;
 		const here = list.dataset.id && {id: Number(list.dataset.id), name: list.dataset.name};
