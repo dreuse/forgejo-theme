@@ -5615,7 +5615,7 @@ form input[type="checkbox"]:checked::after {
   }
   & .anvil-due li {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 150px 128px;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 92px 28px;
     align-items: center;
     gap: 6px 20px;
     padding: 10px 15px;
@@ -5639,6 +5639,40 @@ form input[type="checkbox"]:checked::after {
     width: 100%;
     height: 6px;
     margin-block: 5px 3px;
+  }
+  & .anvil-due {
+    position: relative;
+  }
+  & .anvil-due .is-hidden a {
+    color: var(--color-text-light-2);
+  }
+  & .anvil-due li > button,
+  & .anvil-reveal:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--border-radius);
+    background: none;
+    color: var(--color-text-light-2);
+    font-size: 13px;
+    cursor: pointer;
+  }
+  & .anvil-due li > button [data-icon] {
+    display: flex;
+  }
+  & .anvil-reveal:not([hidden]) {
+    position: absolute;
+    inset-block-start: 8px;
+    inset-inline-end: 12px;
+    padding-inline: 8px;
+  }
+  & .anvil-due li > button:hover,
+  & .anvil-reveal:is(:hover, [aria-pressed="true"]) {
+    background: var(--color-hover);
+    color: var(--color-text);
   }
   & .anvil-folded li:nth-child(3) ~ li,
   & .anvil-folded #activity-feed > :nth-child(5 of .flex-item) ~ * {
@@ -5923,11 +5957,11 @@ form input[type="checkbox"]:checked::after {
       height: 48px;
     }
     & .anvil-due li {
-      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1fr) auto 32px;
       font-size: 14px;
     }
     & .anvil-due li > div:nth-child(2) {
-      grid-area: 2 / 1 / auto / span 2;
+      grid-area: 2 / 1 / auto / span 3;
     }
     & .anvil-due a {
       font-size: 15px;

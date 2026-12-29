@@ -123,7 +123,7 @@ for (const [day, due] of [["2027-01-02", "Due Jan 8"], ["2027-01-08", "Due today
     await row.first().waitFor();
     assert.deepEqual(await row.locator("a").allTextContents(), ["December closing"]);
     assert.match(await row.innerText(), /payroll-api/);
-    assert.match(await row.innerText(), /\d+% done, \d+ open/);
+    assert.match(await row.innerText(), /\d+% done, \d+ of \d+ open (is|are) yours/);
     await row.getByText(due, { exact: true }).waitFor();
     await page.locator("#anvil-repos li").nth(5).waitFor();
     const { scrollHeight, lastRow } = await milestones(page).evaluate((node) => ({ scrollHeight: node.scrollHeight, lastRow: node.querySelector("h2").offsetHeight + node.querySelector("ul").offsetHeight }));
@@ -133,32 +133,61 @@ for (const [day, due] of [["2027-01-02", "Due Jan 8"], ["2027-01-08", "Due today
   });
 }
 
-test("milestones of issues you opened count, and nobody else's do", async () => {
+const withMilestones = (all) => (p) => p.route("**/issues/search?**limit=50**", (route) => {
+  const address = new globalThis.URL(route.request().url()).searchParams;
+  const page = Number(address.get("page"));
+  const items = address.has("assigned") ? all.flatMap(([title, due_on, state = "open", mine = 2], id) => Array.from({ length: mine }, (_, at) => ({ id: id * 1000 + at, number: at, repository: { name: "tools", full_name: "labs/tools" }, milestone: { id, title, due_on, state, open_issues: 80, closed_issues: 240 } }))) : [];
+  return route.fulfill({ json: items.slice((page - 1) * 50, page * 50), headers: { "x-total-count": String(items.length) } });
+});
+const day = (days) => `${new Date(Date.now() + days * 864e5).toISOString().slice(0, 10)}T23:59:59-03:00`;
+const shownMilestones = (page) => milestones(page).locator("li a:visible").allTextContents();
+
+test("only milestones with work assigned to you or waiting for your review count", async () => {
   const page = await open("/", { user: "olga" });
-  await milestones(page).getByRole("link", { name: "First version" }).waitFor();
-  assert.equal(await milestones(page).getByText("December closing").count(), 0);
-  const nobody = await open("/", { user: "eva" });
-  await tab(nobody, /^Assigned 0$/).waitFor();
-  await settled(nobody, "limit=50", 3);
-  assert.equal(await milestones(nobody).count(), 0);
+  await settled(page, "limit=50", 2);
+  const { items, opened } = await page.evaluate(async () => {
+    const read = async (query) => (await fetch(`/issues/search?state=open&limit=50&${query}`)).json();
+    const named = (all) => all.filter(({ milestone }) => milestone?.state === "open").map(({ milestone }) => milestone.title);
+    return { items: named([...await read("assigned=true"), ...await read("type=pulls&review_requested=true")]), opened: named(await read("created=true")) };
+  });
+  assert.ok(opened.some((title) => !items.includes(title)));
+  assert.deepEqual((await shownMilestones(page)).sort(), [...new Set(items)].sort());
 });
 
 test("late milestones come first, undated ones last, and three show at once", async () => {
-  const day = (days) => `${new Date(Date.now() + days * 864e5).toISOString().slice(0, 10)}T23:59:59-03:00`;
-  const all = [["No date", null], ["Far away", "9999-12-31T23:59:59Z"], ["Afterwards", day(20)], ["Overdue", day(-9)], ["Soon", day(3)], ["Closed", day(-2), "closed"]];
-  const page = await open("/", {
-    user: "marina",
-    prepare: (p) => p.route("**/issues/search?**limit=50**", (route) => route.fulfill({
-      json: all.flatMap(([title, due_on, state = "open"], id) => [1, 2].map((number) => ({ number, repository: { name: "tools", full_name: "labs/tools" }, milestone: { id, title, due_on, state, open_issues: 1, closed_issues: 3 } }))),
-    })),
-  });
-  const shown = () => milestones(page).locator("li a:visible").allTextContents();
-  await milestones(page).getByText("75% done, 1 open").first().waitFor();
-  assert.deepEqual(await shown(), ["Overdue", "Soon", "Afterwards"]);
+  const all = [["No date", null], ["Far away", "9999-12-31T23:59:59Z"], ["Afterwards", day(20), "open", 60], ["Overdue", day(-9), "open", 1], ["Soon", day(3)], ["Closed", day(-2), "closed"]];
+  const page = await open("/", { user: "marina", prepare: withMilestones(all) });
+  await milestones(page).getByText("75% done, 60 of 80 open are yours").waitFor();
+  await milestones(page).getByText("75% done, 1 of 80 open is yours").waitFor();
+  assert.deepEqual(await shownMilestones(page), ["Overdue", "Soon", "Afterwards"]);
   await milestones(page).getByRole("button", { name: "Show more" }).click();
-  assert.deepEqual(await shown(), ["Overdue", "Soon", "Afterwards", "No date", "Far away"]);
+  assert.deepEqual(await shownMilestones(page), ["Overdue", "Soon", "Afterwards", "No date", "Far away"]);
   assert.equal(await milestones(page).getByText(/9999|Due/).count(), 2);
   assert.equal(await page.evaluate(() => document.activeElement.textContent), "No date");
+});
+
+test("a hidden milestone stays away until you bring it back", async () => {
+  const page = await open("/", { user: "marina", prepare: withMilestones([["One", day(1)], ["Two", day(2)], ["Three", day(3)], ["Four", day(4)]]) });
+  const button = (name) => milestones(page).getByRole("button", { name, exact: true });
+  await button("Hide Two").click();
+  assert.deepEqual(await shownMilestones(page), ["One", "Three", "Four"]);
+  assert.equal(await button("Show more").isVisible(), false);
+  await page.reload();
+  await button("Hide One").click();
+  await button("Hide Three").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await shownMilestones(page), []);
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "4 hidden");
+  await page.keyboard.press("Enter");
+  await button("Show Two again").click();
+  assert.deepEqual(await shownMilestones(page), ["Two", "One", "Three", "Four"]);
+  await button("3 hidden").click();
+  assert.deepEqual(await shownMilestones(page), ["Two"]);
+  await page.evaluate(() => localStorage.setItem("anvil-hidden-milestones", "{"));
+  await page.reload();
+  await button("Hide Three").waitFor();
+  assert.deepEqual(page.errors, []);
 });
 
 test("team activity shows five entries until you ask for more", async () => {

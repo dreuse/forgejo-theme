@@ -35,6 +35,7 @@
 			</section>
 			<section class="anvil-due anvil-folded" aria-labelledby="anvil-milestones" hidden>
 				<h2 id="anvil-milestones">Your milestones</h2>
+				<button class="anvil-reveal" type="button" aria-pressed="false" hidden></button>
 				<ul></ul>
 				<button class="anvil-more-of" type="button">{{$more}}</button>
 			</section>
@@ -57,6 +58,8 @@
 		<span data-icon="conflict">{{svg "octicon-alert"}}</span>
 		<span data-icon="rejected">{{svg "octicon-diff"}}</span>
 		<span data-icon="approved">{{svg "octicon-check"}}</span>
+		<span data-icon="hide">{{svg "octicon-eye-closed"}}</span>
+		<span data-icon="unhide">{{svg "octicon-eye"}}</span>
 		{{range StringUtils.Split "success,failure,error,warning,pending,skipped" ","}}<span data-icon="{{.}}">{{template "repo/commit_status" (dict "State" .)}}</span>{{end}}
 	</template>
 </div>
@@ -69,7 +72,10 @@ const text = {
 	noMatch: "No repository matches. Check the spelling or browse all of them.",
 	noRepos: "You have no repositories yet.",
 	states: { conflict: "Conflicts", rejected: "Changes requested", approved: "Approved" },
-	progress: (done, left) => `${done}% done, ${left} open`,
+	progress: (done, mine, left) => `${done}% done, ${mine} of ${left} open ${mine === 1 ? "is" : "are"} yours`,
+	hide: (title) => `Hide ${title}`,
+	unhide: (title) => `Show ${title} again`,
+	hidden: (count) => `${count} hidden`,
 	due: (date) => `Due ${date}`,
 	today: "Due today",
 	late: (days) => days === 1 ? "1 day late" : `${days} days late`,
@@ -238,27 +244,76 @@ show();
 for (const tab of tabs) fill(tab);
 
 const due = root.querySelector(".anvil-due");
+const dueList = due.querySelector("ul");
+const reveal = due.querySelector(".anvil-reveal");
+const hiddenKey = "anvil-hidden-milestones";
+let milestones = [];
 
-function milestone({ id, title, repository, day, open_issues: left, closed_issues: closed }) {
+function hiddenMilestones() {
+	try {
+		return new Set([JSON.parse(localStorage.getItem(hiddenKey)) ?? []].flat());
+	} catch {
+		return new Set();
+	}
+}
+
+function milestone({ id, title, repository, day, mine, open_issues: left, closed_issues: closed }, hidden) {
 	const today = new Date();
 	const days = (Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) - Date.parse(day)) / 864e5;
 	const date = day && new Intl.DateTimeFormat(lang, { day: "numeric", month: "short", timeZone: "UTC", ...(days < -300 && { year: "numeric" }) }).format(Date.parse(day));
 	const done = Math.floor((100 * closed) / (left + closed));
-	return element("li", {},
+	const name = hidden ? "unhide" : "hide";
+	return element("li", { className: hidden ? "is-hidden" : "" },
 		element("div", {}, element("a", { href: `${base}/${repository.full_name}/milestone/${id}` }, title), element("span", {}, repository.name)),
-		element("div", {}, element("progress", { max: 100, value: done, ariaHidden: "true" }), element("span", {}, text.progress(done, left))),
-		element("span", { className: days > 0 ? "text red" : "" }, !day ? "" : days > 0 ? text.late(days) : days === 0 ? text.today : text.due(date)));
+		element("div", {}, element("progress", { max: 100, value: done, ariaHidden: "true" }), element("span", {}, text.progress(done, mine, left))),
+		element("span", { className: days > 0 ? "text red" : "" }, !day ? "" : days > 0 ? text.late(days) : days === 0 ? text.today : text.due(date)),
+		element("button", { type: "button", title: text[name](title), ariaLabel: text[name](title), onclick: ({ currentTarget }) => toggleMilestone(id, currentTarget.closest("li")) }, icon(name)));
+}
+
+function drawMilestones() {
+	const hidden = hiddenMilestones();
+	const { kept = [], away = [] } = Object.groupBy(milestones, ({ id }) => hidden.has(id) ? "away" : "kept");
+	if (!away.length) reveal.ariaPressed = "false";
+	const revealed = reveal.ariaPressed === "true";
+	dueList.replaceChildren(...kept.map((row) => milestone(row, false)), ...(revealed ? away.map((row) => milestone(row, true)) : []));
+	reveal.textContent = text.hidden(away.length);
+	reveal.hidden = !away.length;
+	due.classList.toggle("anvil-folded", !revealed && due.classList.contains("anvil-folded"));
+	due.querySelector(".anvil-more-of")?.toggleAttribute("hidden", kept.length <= 3 || !due.classList.contains("anvil-folded"));
+	due.hidden = !milestones.length;
+}
+
+function toggleMilestone(id, row) {
+	const at = [...dueList.children].indexOf(row);
+	const hidden = hiddenMilestones();
+	if (!hidden.delete(id)) hidden.add(id);
+	localStorage.setItem(hiddenKey, JSON.stringify([...hidden]));
+	drawMilestones();
+	(dueList.children[at] ?? dueList.lastElementChild)?.querySelector("button").focus();
+	if (!dueList.children.length) reveal.focus();
+}
+
+reveal.addEventListener("click", () => {
+	reveal.ariaPressed = String(reveal.ariaPressed !== "true");
+	drawMilestones();
+});
+
+async function findAll(query) {
+	const limit = 50;
+	const read = (page) => load(`/issues/search?state=open&sort=recentupdate&limit=${limit}&page=${page}&${query}${scope}`);
+	const { items, total } = await read(1);
+	const rest = await Promise.all(Array.from({ length: Math.ceil(total / limit) - 1 }, (_, at) => read(at + 2)));
+	return [...items, ...rest.flatMap((page) => page.items)];
 }
 
 async function findMilestones() {
-	const queries = ["assigned=true", "created=true", "type=pulls&review_requested=true"];
-	const found = await Promise.all(queries.map((query) => load(`/issues/search?state=open&sort=recentupdate&limit=50&${query}${scope}`).then(({ items }) => items, () => [])));
-	const open = found.flat().filter((item) => item.milestone?.state === "open");
-	const byId = new Map(open.map(({ milestone: { due_on: date, ...rest }, repository }) => [rest.id, { ...rest, repository, day: date && !date.startsWith("9999") ? date.slice(0, 10) : undefined }]));
-	const rows = [...byId.values()].sort((a, b) => (a.day ?? "9999").localeCompare(b.day ?? "9999"));
-	due.querySelector("ul").replaceChildren(...rows.map(milestone));
-	due.querySelector("button").hidden = rows.length <= 3;
-	due.hidden = !rows.length;
+	const found = await Promise.all(["assigned=true", "type=pulls&review_requested=true"].map((query) => findAll(query).catch(() => [])));
+	const items = new Map(found.flat().filter((item) => item.milestone?.state === "open").map((item) => [item.id, item]));
+	milestones = [...Map.groupBy(items.values(), (item) => item.milestone.id).values()].map((mine) => {
+		const [{ milestone: { due_on: date, ...rest }, repository }] = mine;
+		return { ...rest, repository, mine: mine.length, day: date && !date.startsWith("9999") ? date.slice(0, 10) : undefined };
+	}).sort((a, b) => (a.day ?? "9999").localeCompare(b.day ?? "9999"));
+	drawMilestones();
 }
 findMilestones();
 
