@@ -39,6 +39,15 @@ for (const [path, text] of Object.entries(PAGES)) {
   });
 }
 
+test("an organization with topics is searched while typing", async () => {
+  const page = await open("/labs", { user: "olga" });
+  await page.locator(".anvil-topics a").first().waitFor();
+  await type(page, "tools");
+  assert.deepEqual((await rows(page)).map((row) => row.split(" ")[0]), ["tools"]);
+  assert.equal(await page.locator(".anvil-typed.failed").count(), 0);
+  assert.ok(await page.locator(".anvil-topics a").count());
+});
+
 test("repositories found while typing keep their pictures and activity", async () => {
   const page = await open("/explore/repos", { user: "marina" });
   await page.locator(".anvil-activity svg").first().waitFor();

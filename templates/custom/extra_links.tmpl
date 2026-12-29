@@ -30,17 +30,26 @@
 </script>
 <a class="item anvil-find" title="Search" href="{{AppSubUrl}}/explore/repos">{{svg "octicon-search"}}Search<kbd aria-hidden="true">/</kbd></a>
 <a class="item anvil-home{{if .PageIsDashboard}} active{{end}}" title="{{ctx.Locale.Tr "home"}}" {{if .PageIsDashboard}}aria-current="page" {{end}}href="{{AppSubUrl}}/">{{svg "octicon-home"}}{{ctx.Locale.Tr "home"}}</a>
+{{if $organization}}{{$here := and .Org (not (or .PageIsDashboard .PageIsViewProjects .IsPackagesPage)) (eq .Org.Name $organization)}}<a class="item anvil-organization{{if $here}} active{{end}}" title="Organization: {{$organization}}" {{if $here}}aria-current="page" {{end}}href="{{AppSubUrl}}/{{$organization}}">{{svg "octicon-organization"}}Organization</a>{{end}}
 <a class="item anvil-all{{if .PageIsExplore}} active{{end}}" title="{{ctx.Locale.Tr "user.repositories"}}" {{if .PageIsExplore}}aria-current="page" {{end}}href="{{AppSubUrl}}/explore/repos">{{svg "octicon-repo"}}{{ctx.Locale.Tr "user.repositories"}}</a>
 {{if not .UnitIssuesGlobalDisabled}}<a class="item anvil-issues{{if .PageIsIssues}} active{{end}}" title="{{ctx.Locale.Tr "issues"}}" {{if .PageIsIssues}}aria-current="page" {{end}}href="{{AppSubUrl}}/issues?type=your_repositories">{{svg "octicon-issue-opened"}}{{ctx.Locale.Tr "issues"}}</a>{{end}}
 {{if not .UnitPullsGlobalDisabled}}<a class="item anvil-pulls{{if .PageIsPulls}} active{{end}}" title="{{ctx.Locale.Tr "pull_requests"}}" {{if .PageIsPulls}}aria-current="page" {{end}}href="{{AppSubUrl}}/pulls?type=your_repositories">{{svg "octicon-git-pull-request"}}{{ctx.Locale.Tr "pull_requests"}}</a>{{end}}
 {{if and $organization (not .UnitProjectsGlobalDisabled)}}{{$here := and .PageIsViewProjects (eq .ContextUser.Name $organization)}}<a class="item anvil-projects{{if $here}} active{{end}}" title="{{ctx.Locale.Tr "user.projects"}}" {{if $here}}aria-current="page" {{end}}href="{{AppSubUrl}}/{{$organization}}/-/projects">{{svg "octicon-project"}}{{ctx.Locale.Tr "user.projects"}}</a>{{end}}
+{{if $organization}}{{$here := and .IsPackagesPage (not .Repository) (eq .ContextUser.Name $organization)}}<a class="item anvil-packages{{if $here}} active{{end}}" title="{{ctx.Locale.Tr "packages.title"}}" {{if $here}}aria-current="page" {{end}}href="{{AppSubUrl}}/{{$organization}}/-/packages">{{svg "octicon-package"}}{{ctx.Locale.Tr "packages.title"}}</a>{{end}}
 {{if and .ShowMilestonesDashboardPage (not (and .UnitIssuesGlobalDisabled .UnitPullsGlobalDisabled))}}<a class="item anvil-milestones{{if .PageIsMilestonesDashboard}} active{{end}}" title="{{ctx.Locale.Tr "milestones"}}" {{if .PageIsMilestonesDashboard}}aria-current="page" {{end}}href="{{AppSubUrl}}/milestones">{{svg "octicon-milestone"}}{{ctx.Locale.Tr "milestones"}}</a>{{end}}
 <div class="anvil-recent" data-user="{{.SignedUser.ID}}" data-organization="{{$organization}}"{{with .Repository}} data-id="{{.ID}}" data-name="{{.FullName}}" data-avatar="{{.RelAvatarLink ctx}}"{{if not .IsEmpty}} data-code{{end}}{{end}}>
-	<span>Recent</span>
+	<button type="button" aria-pressed="false" title="Hide recent repositories" aria-label="Hide recent repositories">Recent{{svg "octicon-chevron-down"}}</button>
 </div>
 <script>
 	(() => {
 		const list = document.querySelector('.anvil-recent');
+		const fold = list.firstElementChild;
+		fold.setAttribute('aria-pressed', localStorage.getItem('anvil-recent-hidden') === 'true');
+		fold.addEventListener('click', () => {
+			const hidden = fold.getAttribute('aria-pressed') !== 'true';
+			fold.setAttribute('aria-pressed', hidden);
+			localStorage.setItem('anvil-recent-hidden', hidden);
+		});
 		const album = `anvil-pictures-${list.dataset.user}`;
 		const pictures = JSON.parse(localStorage.getItem(album) ?? '{}');
 		const keep = (path, avatar) => {
@@ -102,7 +111,7 @@
 			return node;
 		};
 		const opened = () => JSON.parse(localStorage.getItem(key) ?? '[]');
-		const draw = () => list.replaceChildren(list.firstElementChild, ...opened().map(link));
+		const draw = () => list.replaceChildren(fold, ...opened().map(link));
 		if (here) localStorage.setItem(key, JSON.stringify([here, ...opened().filter(({id}) => id !== here.id)].slice(0, 5)));
 		draw();
 		window.addEventListener('storage', (event) => event.key === key && draw());

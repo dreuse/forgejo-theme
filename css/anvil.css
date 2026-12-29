@@ -438,6 +438,24 @@ dialog:has(.actions > .ui.red.button) {
 .anvil-recent:not(:has(> a)) {
   display: none !important;
 }
+.anvil-recent > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  border: 0;
+  border-radius: var(--border-radius);
+  background: none;
+  text-align: start;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-text) !important;
+  }
+  &[aria-pressed="true"] > .svg {
+    transform: rotate(-90deg);
+  }
+}
 .anvil-recent > a > span:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -751,7 +769,7 @@ img.anvil-tile {
     }
     & .anvil-recent:where(:not(:has(img.anvil-tile))),
     & .anvil-recent > a:where(:has(span.anvil-tile)),
-    & :is(.anvil-recent > span, .anvil-tools, .dropdown-icon) {
+    & :is(.anvil-recent > button, .anvil-tools, .dropdown-icon) {
       display: none;
     }
     & .notification-icon-relative {
@@ -852,6 +870,11 @@ img.anvil-tile {
     }
     & #navbar .navbar-left > a.item:not(#navbar-logo, .anvil-find) {
       min-height: 32px;
+
+      @media (max-height: 950px) {
+        height: 30px;
+        min-height: 30px;
+      }
     }
     & #navbar :is(.anvil-recent, .anvil-tools) > a.item {
       display: flex;
@@ -865,10 +888,13 @@ img.anvil-tile {
       padding-top: 12px;
       border-top: 1px solid var(--color-secondary);
     }
-    & #navbar .anvil-recent > span {
-      display: block;
+    & #navbar .anvil-recent > button {
+      display: flex;
     }
-    & #navbar :is(.anvil-recent, .anvil-tools) > span {
+    & #navbar .anvil-recent:has(> [aria-pressed="true"]) > a.item {
+      display: none;
+    }
+    & #navbar :is(.anvil-recent > button, .anvil-tools > span) {
       padding: 0 10px;
       color: var(--color-text-light-2);
       font-size: 13px;
@@ -6175,10 +6201,13 @@ form input[type="checkbox"]:checked::after {
       font-weight: var(--font-weight-medium);
       line-height: 20px;
     }
-    & :is(.anvil-recent, .anvil-tools) > span {
+    & :is(.anvil-recent > button, .anvil-tools > span) {
       padding: 12px 12px 4px;
       color: var(--color-text-light-2);
       font-size: 13px;
+    }
+    & .anvil-recent:has(> [aria-pressed="true"]) > a.item {
+      display: none;
     }
   }
   #navbar :is(.anvil-recent, .anvil-tools) {

@@ -82,6 +82,16 @@ test("company tools come from the THEME_TOOLS variable", async () => {
   ]);
 });
 
+test("the sidebar leads to the organization and its packages", async () => {
+  const page = await open("/", { user: "marina" });
+  for (const [name, path] of [["Organization", "/acme"], ["Packages", "/acme/-/packages"]]) {
+    const link = page.locator("#navbar").getByRole("link", { name, exact: true });
+    await link.click();
+    await page.waitForURL(`**${path}`);
+    assert.equal(await link.getAttribute("aria-current"), "page");
+  }
+});
+
 test("the sidebar leads to the projects of the whole organization", async () => {
   const page = await open("/", { user: "marina" });
   await page.locator("#navbar").getByRole("link", { name: "Projects", exact: true }).click();
